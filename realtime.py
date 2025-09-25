@@ -309,6 +309,9 @@ class SpeechRecognitionApp(QWidget):
         self._signals = SignalEmitter()
         self._current_session_id: Optional[str] = None
         
+        # 【BUG修复】新增唯一的录音状态标志
+        self._is_recording = False
+        
         self._init_ui()
         self._connect_signals()
         self._setup_waveform()
@@ -379,7 +382,7 @@ class SpeechRecognitionApp(QWidget):
             self._chat_display.clear(); self._current_session_id = None; self._update_control_buttons_state()
 
     def _on_session_selection_changed(self, current_item: QListWidgetItem) -> None:
-        if self._stop_btn.isEnabled(): self._stop_recognition()
+        if self._is_recording: self._stop_recognition()
         if not current_item:
             self._current_session_id = None; self._chat_display.clear(); self._update_control_buttons_state(); return
         session_id = current_item.data(Qt.UserRole); self._current_session_id = session_id
@@ -396,11 +399,15 @@ class SpeechRecognitionApp(QWidget):
 
     def _update_control_buttons_state(self) -> None:
         is_session_selected = self._current_session_id is not None
-        is_recording = self._recorder._is_recording
-        self._start_btn.setEnabled(is_session_selected and not is_recording)
-        self._stop_btn.setEnabled(is_session_selected and is_recording)
-        self._export_btn.setEnabled(is_session_selected and not is_recording)
-        self._delete_session_btn.setEnabled(is_session_selected and not is_recording)
+        # 【BUG修复】统一使用 self._is_recording 作为状态来源
+        self._start_btn.setEnabled(is_session_selected and not self._is_recording)
+        self._stop_btn.setEnabled(is_session_selected and self._is_recording)
+        self._export_btn.setEnabled(is_session_selected and not self._is_recording)
+        self._delete_session_btn.setEnabled(is_session_selected and not self._is_recording)
+        # 切换会话列表和新建按钮的可用性
+        self._session_list_widget.setEnabled(not self._is_recording)
+        self._new_session_btn.setEnabled(not self._is_recording)
+
 
     def _initialize_session(self) -> bool:
         try:
@@ -411,32 +418,34 @@ class SpeechRecognitionApp(QWidget):
             return True
         except Exception as e: self._update_status(f"初始化失败: {e}"); traceback.print_exc(); return False
 
+    # 【BUG修复】重写开始和停止逻辑，使用统一状态管理
     def _start_recognition(self) -> None:
+        if self._is_recording: return # 如果已在录音，则不执行任何操作
         if not self._current_session_id: self._update_status("错误：没有选中的会话"); return
         if not self._initialize_session(): return
+
         success, message = self._recorder.start(self._client, self._listener)
-        if success: self._update_status(message)
-        else: self._update_status(message)
-        self._update_control_buttons_state()
+        
+        if success:
+            self._is_recording = True # 设置状态为“正在录音”
+            self._update_status(message)
+        else:
+            self._is_recording = False # 确保启动失败时状态正确
+            self._update_status(message)
+        
+        self._update_control_buttons_state() # 根据新状态更新所有按钮
 
-    # 【BUG修复】防止重入导致程序退出
     def _stop_recognition(self) -> None:
-        # 如果“停止”按钮当前不是可用的，说明一个停止流程已经启动，直接返回避免重复执行
-        if not self._stop_btn.isEnabled():
-            return
-            
-        # 立即禁用按钮，防止用户快速连击或信号重复调用
-        self._stop_btn.setEnabled(False)
+        if not self._is_recording: return # 如果没有在录音，则不执行任何操作
 
-        # 执行实际的停止操作
+        self._is_recording = False # 立刻设置状态为“已停止”
+        
         self._recorder.stop()
         self._client = None
         self._listener = None
         
         self._update_status("已停止")
-        
-        # 根据当前状态更新所有按钮
-        self._update_control_buttons_state()
+        self._update_control_buttons_state() # 根据新状态更新所有按钮
 
     def _add_conversation_record(self, text: str, role_id: int, timestamp: str) -> None:
         if not self._current_session_id: return
