@@ -212,6 +212,9 @@ class AsrListener(RtasrCallback):
             self._signals.error_signal.emit({"message": err_msg})
 
 
+# ==============================================================================
+# ===== BUG修复后的 AudioRecorder 类 =====
+# ==============================================================================
 class AudioRecorder:
     """音频录制器，负责采集麦克风输入并发送给ASR引擎"""
     def __init__(self) -> None:
@@ -223,7 +226,7 @@ class AudioRecorder:
         self._thread: Optional[threading.Thread] = None
         self._waveform_data: np.ndarray = np.zeros(WAVEFORM_BUFFER_SIZE)
         self._data_callback: Optional[Callable[[np.ndarray], None]] = None
-        self._generator: Optional[Generator] = None
+        # --- DELETED --- 不再需要generator，因为我们主动发送数据
         self._last_send_time: float = 0.0  # 记录上次发送时间，用于超时检测
         print("[AudioRecorder] Initialized.")
 
@@ -245,6 +248,11 @@ class AudioRecorder:
             self._listener = listener  # 保存listener引用
             self._is_recording = True
             self._last_send_time = time.time()  # 初始化发送时间
+            
+            # --- ADDED --- 主动连接到讯飞服务器
+            print("[AudioRecorder] Connecting to RTASR server...")
+            self._client.connect()
+            print("[AudioRecorder] Connected successfully.")
 
             print("[AudioRecorder] Initializing PyAudio...")
             self._pyaudio = pyaudio.PyAudio()
@@ -257,25 +265,13 @@ class AudioRecorder:
             )
             print("[AudioRecorder] PyAudio stream opened successfully.")
 
-            # 启动识别生成器（获取讯飞返回的结果）
-            print("[AudioRecorder] Starting client stream generator.")
-            self._generator = client.stream(self._stream)
-            
-            # 启动录音线程
-            print("[AudioRecorder] Starting record loop thread.")
+            # --- MODIFIED --- 现在只需要一个线程，负责读取麦克风并发送数据
+            print("[AudioRecorder] Starting record and send loop thread.")
             self._thread = threading.Thread(
                 target=self._record_loop,
                 daemon=True
             )
             self._thread.start()
-
-            # 启动结果处理线程（将结果传给listener）
-            print("[AudioRecorder] Starting result processing thread.")
-            self._result_thread = threading.Thread(
-                target=self._process_results,
-                daemon=True
-            )
-            self._result_thread.start()
 
             device_info = self._pyaudio.get_default_input_device_info()
             device_name = device_info.get('name', '未知设备')
@@ -290,8 +286,15 @@ class AudioRecorder:
             return False, error_msg
 
     def _record_loop(self) -> None:
-        """音频录制循环，负责采集并更新波形，控制发送频率"""
-        print("[AudioRecorder] Record loop thread started.")
+        """
+        --- MODIFIED --- 
+        音频录制循环，现在负责:
+        1. 从麦克风读取数据
+        2. 将数据发送给讯飞SDK
+        3. 更新UI波形
+        4. 控制发送频率
+        """
+        print("[AudioRecorder] Record and send loop thread started.")
         try:
             while self._is_recording and self._stream and self._stream.is_active():
                 # 检查超时
@@ -304,13 +307,17 @@ class AudioRecorder:
                     self.stop()
                     return
 
-                # 读取音频数据
+                # 1. 读取音频数据 (这是唯一的读取点)
                 data = self._stream.read(
                     CHUNK_SIZE,
                     exception_on_overflow=False
                 )
 
-                # 更新波形数据
+                # --- ADDED --- 2. 将读取到的音频数据发送给讯飞
+                if self._client:
+                    self._client.send(data)
+
+                # 3. 更新波形数据
                 audio_data = np.frombuffer(data, dtype=np.int16)
                 normalized = audio_data.astype(np.float32) / 32768.0
 
@@ -326,10 +333,10 @@ class AudioRecorder:
                 # 更新最后发送时间
                 self._last_send_time = current_time
 
-                # 控制发送频率为40ms，避免发送过快
+                # 4. 控制发送频率为40ms，避免发送过快
                 time.sleep(AUDIO_SEND_INTERVAL)
             
-            print("[AudioRecorder] Record loop finished.")
+            print("[AudioRecorder] Record and send loop finished.")
 
         except Exception as e:
             error_msg = f"录音错误: {e}"
@@ -338,60 +345,37 @@ class AudioRecorder:
             if self._listener and hasattr(self._listener, '_signals'):
                 self._listener._signals.error_signal.emit({"message": f"录音错误: {str(e)}"})
 
-    def _process_results(self) -> None:
-        """处理识别结果：将结果传给AsrListener的chunk方法"""
-        print("[AudioRecorder] Result processing thread started.")
-        if not self._generator or not self._listener:
-            print("[AudioRecorder] ERROR: Generator or listener is not available in _process_results.")
-            return
-            
-        try:
-            # 遍历生成器，获取讯飞返回的每一条识别结果
-            for result in self._generator:
-                if not self._is_recording:
-                    print("[AudioRecorder] Recording stopped, breaking result loop.")
-                    break
-                # 调用listener的chunk方法，传递识别结果
-                if result:
-                    self._listener.chunk(result)
-                time.sleep(0.001)
-            print("[AudioRecorder] Result processing loop finished.")
-        except Exception as e:
-            error_msg = f"处理结果错误: {e}"
-            print(f"[AudioRecorder] ERROR in result processing: {error_msg}")
-            # 错误时发射信号
-            if self._listener and hasattr(self._listener, '_signals'):
-                self._listener._signals.error_signal.emit({"message": f"处理结果错误: {str(e)}"})
-
     def stop(self) -> None:
         """停止录音和识别，发送结束标识"""
         print("[AudioRecorder] Stop method called.")
+        # 必须先将 is_recording 设为 False，让 _record_loop 线程可以自然退出
         self._is_recording = False
 
-        # 发送结束标识
-        try:
-            if self._client and hasattr(self._client, 'send'):
-                end_signal = json.dumps({"end": True}).encode('utf-8')
-                self._client.send(end_signal)  # 发送结束标志
-                print("[AudioRecorder] Sent 'end: True' signal to server.")
-        except Exception as e:
-            print(f"[AudioRecorder] ERROR sending end signal: {e}")
-
+        # --- MODIFIED --- 确保线程结束后再关闭其他资源
         # 等待线程结束
         if self._thread and self._thread.is_alive():
             print("[AudioRecorder] Waiting for record thread to join...")
             self._thread.join(timeout=1.0)
             print("[AudioRecorder] Record thread joined.")
-            
-        if hasattr(self, '_result_thread') and self._result_thread and self._result_thread.is_alive():
-            print("[AudioRecorder] Waiting for result thread to join...")
-            self._result_thread.join(timeout=1.0)
-            print("[AudioRecorder] Result thread joined.")
+        
+        # 在所有音频发送完毕后，再发送结束信号并关闭连接
+        try:
+            if self._client:
+                # 发送结束标识
+                end_signal = json.dumps({"end": True}).encode('utf-8')
+                self._client.send(end_signal)
+                print("[AudioRecorder] Sent 'end: True' signal to server.")
+                # 关闭连接
+                self._client.close()
+                print("[AudioRecorder] Client connection closed.")
+        except Exception as e:
+            print(f"[AudioRecorder] ERROR during client stop: {e}")
 
         # 关闭音频流
         if self._stream:
             print("[AudioRecorder] Stopping and closing PyAudio stream.")
-            self._stream.stop_stream()
+            if self._stream.is_active():
+                self._stream.stop_stream()
             self._stream.close()
 
         if self._pyaudio:
@@ -403,6 +387,9 @@ class AudioRecorder:
     def get_waveform_data(self) -> np.ndarray:
         return self._waveform_data.copy()
 
+# ==============================================================================
+# ===== 以下代码无需改动 =====
+# ==============================================================================
 
 class ModernButton(QPushButton):
     """自定义按钮样式"""
