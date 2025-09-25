@@ -11,7 +11,7 @@ from typing import (
     Generator,
     List
 )
-# --- ADDED --- 引入队列模块
+# --- 引入队列模块 ---
 import queue
 
 from PyQt5.QtWidgets import (
@@ -58,17 +58,15 @@ print(f"[Main] APP_ID: {'Loaded' if APP_ID else 'Not Found'}, API_KEY: {'Loaded'
 
 
 # 音频参数
-CHUNK_SIZE = 1280  # 与讯飞RTASR推荐的CHUNK一致
+CHUNK_SIZE = 1280
 AUDIO_FORMAT = pyaudio.paInt16
 CHANNELS = 1
 SAMPLE_RATE = 16000
 WAVEFORM_BUFFER_SIZE = 2048
-# 音频发送间隔（40ms，符合讯飞推荐）
-AUDIO_SEND_INTERVAL = 0.04  # 40ms
-# 超时时间（15秒，符合讯飞要求）
+AUDIO_SEND_INTERVAL = 0.04
 UPLOAD_TIMEOUT = 15.0
 
-# --- 新增: 会话数据存储文件 ---
+# 会话数据存储文件
 SESSIONS_FILE = "sessions.json"
 print(f"[Main] Session file set to: {SESSIONS_FILE}")
 
@@ -149,7 +147,7 @@ class AsrListener(RtasrCallback):
                         break
                 current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 if result_type == "1":
-                    print(f"[AsrListener] Emitting change_signal (intermediate): Role={current_role}, Text='{full_text}'")
+                    # print(f"[AsrListener] Emitting change_signal (intermediate): Role={current_role}, Text='{full_text}'")
                     self._signals.change_signal.emit(full_text, current_role)
                 elif result_type == "0" and not self._segment_ended[seg_id]:
                     print(f"[AsrListener] Emitting end_signal (final): Role={current_role}, Text='{full_text}'")
@@ -181,37 +179,29 @@ class AsrListener(RtasrCallback):
 
 
 # ==============================================================================
-# ===== Bug修复方案：新增 AudioStreamProxy 辅助类 =====
+# ===== 核心修正：AudioStreamProxy 辅助类 =====
 # ==============================================================================
 class AudioStreamProxy:
-    """
-    一个代理流，用于解耦麦克风读取和SDK的音频消费。
-    它表现得像一个流对象，但其数据源是一个队列。
-    """
+    """代理流，用于解耦麦克风读取和SDK的音频消费。"""
     def __init__(self, audio_queue: queue.Queue):
         self._queue = audio_queue
 
     def read(self, size: int) -> bytes:
         """
-        SDK会调用这个方法来获取音频数据。
-        它会阻塞，直到队列中有数据为止。
+        --- MODIFIED ---
+        移除超时设置，使其耐心等待数据。
+        只有在队列中收到 None（结束信号）时，才返回 b'' 来终止流。
         """
-        try:
-            data = self._queue.get(block=True, timeout=1)
-            if data is None:
-                # 收到结束信号，返回空字节串以终止SDK的读取
-                return b''
-            return data
-        except queue.Empty:
-            # 超时，返回空字节串，让SDK继续循环，避免卡死
-            return b''
+        data = self._queue.get(block=True)
+        if data is None:
+            return b'' # 收到结束信号，终止流
+        return data
 
     def close(self):
-        # 这个方法可能会被SDK调用，我们在此不做任何事
         pass
 
 # ==============================================================================
-# ===== Bug修复方案：修改后的 AudioRecorder 类 =====
+# ===== 核心修正：AudioRecorder 类 =====
 # ==============================================================================
 class AudioRecorder:
     """音频录制器，负责采集麦克风输入并发送给ASR引擎"""
@@ -222,35 +212,24 @@ class AudioRecorder:
         self._client: Optional[RtasrClient] = None
         self._listener: Optional[AsrListener] = None
         self._thread: Optional[threading.Thread] = None
+        self._result_thread: Optional[threading.Thread] = None
         self._waveform_data: np.ndarray = np.zeros(WAVEFORM_BUFFER_SIZE)
         self._data_callback: Optional[Callable[[np.ndarray], None]] = None
         self._generator: Optional[Generator] = None
-        self._last_send_time: float = 0.0
-
-        # --- ADDED --- 用于解耦的音频数据队列
         self._audio_queue = queue.Queue()
         print("[AudioRecorder] Initialized.")
 
-    def set_waveform_callback(
-        self,
-        callback: Callable[[np.ndarray], None]
-    ) -> None:
+    def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
         print("[AudioRecorder] Waveform callback has been set.")
 
-    def start(
-        self,
-        client: RtasrClient,
-        listener: AsrListener
-    ) -> Tuple[bool, str]:
+    def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
         print("[AudioRecorder] Start method called.")
         try:
             self._client = client
             self._listener = listener
             self._is_recording = True
-            self._last_send_time = time.time()
             
-            # 清空上一轮可能残留的数据
             while not self._audio_queue.empty():
                 self._audio_queue.get_nowait()
             print("[AudioRecorder] Audio queue cleared.")
@@ -266,25 +245,16 @@ class AudioRecorder:
             )
             print("[AudioRecorder] PyAudio stream opened successfully.")
 
-            # --- MODIFIED --- 创建并使用代理流
             proxy = AudioStreamProxy(self._audio_queue)
             print("[AudioRecorder] Starting client stream with proxy object.")
-            self._generator = client.stream(proxy) # 保持原有的API调用方式
+            self._generator = client.stream(proxy)
             
-            # 启动录音线程（生产者）
             print("[AudioRecorder] Starting record loop thread (Producer).")
-            self._thread = threading.Thread(
-                target=self._record_loop,
-                daemon=True
-            )
+            self._thread = threading.Thread(target=self._record_loop, daemon=True)
             self._thread.start()
 
-            # 启动结果处理线程（消费者）
             print("[AudioRecorder] Starting result processing thread (Consumer).")
-            self._result_thread = threading.Thread(
-                target=self._process_results,
-                daemon=True
-            )
+            self._result_thread = threading.Thread(target=self._process_results, daemon=True)
             self._result_thread.start()
 
             device_info = self._pyaudio.get_default_input_device_info()
@@ -300,26 +270,13 @@ class AudioRecorder:
             return False, error_msg
 
     def _record_loop(self) -> None:
-        """
-        --- MODIFIED --- 
-        音频录制循环，现在是生产者:
-        1. 从真实麦克风读取数据
-        2. 将数据放入队列
-        3. 更新UI波形
-        """
+        """音频录制循环，现在是生产者"""
         print("[AudioRecorder] Record loop thread started.")
         try:
             while self._is_recording and self._stream and self._stream.is_active():
-                # 1. 读取音频数据 (唯一的读取点)
-                data = self._stream.read(
-                    CHUNK_SIZE,
-                    exception_on_overflow=False
-                )
-
-                # 2. 将数据放入队列，供代理流消费
+                data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
                 self._audio_queue.put(data)
 
-                # 3. 更新波形数据
                 audio_data = np.frombuffer(data, dtype=np.int16)
                 normalized = audio_data.astype(np.float32) / 32768.0
                 shift_size = len(normalized)
@@ -327,13 +284,7 @@ class AudioRecorder:
                 self._waveform_data[-shift_size:] = normalized
                 if self._data_callback:
                     self._data_callback(self._waveform_data.copy())
-                
-                # 更新时间戳（现在不再需要，但保留以防未来使用）
-                self._last_send_time = time.time()
-                
-                # 这里不需要 sleep，因为 stream.read 本身就是阻塞的
-                # time.sleep(AUDIO_SEND_INTERVAL)
-
+            
             print("[AudioRecorder] Record loop finished.")
         except Exception as e:
             error_msg = f"录音错误: {e}"
@@ -342,10 +293,7 @@ class AudioRecorder:
                 self._listener._signals.error_signal.emit({"message": f"录音错误: {str(e)}"})
 
     def _process_results(self) -> None:
-        """
-        --- UNCHANGED ---
-        此线程保持不变，依然负责从SDK的generator中获取结果。
-        """
+        """此线程负责从SDK的generator中获取结果"""
         print("[AudioRecorder] Result processing thread started.")
         if not self._generator or not self._listener:
             return
@@ -365,11 +313,12 @@ class AudioRecorder:
 
     def stop(self) -> None:
         """停止录音和识别"""
+        if not self._is_recording:
+            return
         print("[AudioRecorder] Stop method called.")
         self._is_recording = False
         
-        # --- ADDED --- 发送结束信号到队列，以 unblock 代理流的 read() 方法
-        # 确保SDK可以优雅地结束
+        # 发送结束信号到队列，以 unblock 代理流的 read() 方法
         self._audio_queue.put(None)
 
         if self._thread and self._thread.is_alive():
@@ -377,7 +326,7 @@ class AudioRecorder:
             self._thread.join(timeout=1.0)
             print("[AudioRecorder] Record thread joined.")
             
-        if hasattr(self, '_result_thread') and self._result_thread and self._result_thread.is_alive():
+        if self._result_thread and self._result_thread.is_alive():
             print("[AudioRecorder] Waiting for result thread to join...")
             self._result_thread.join(timeout=1.0)
             print("[AudioRecorder] Result thread joined.")
@@ -391,9 +340,6 @@ class AudioRecorder:
         if self._pyaudio:
             print("[AudioRecorder] Terminating PyAudio.")
             self._pyaudio.terminate()
-
-        # 注意：此时不需要再手动调用 client.send({"end": True}) 或 client.close()
-        # 因为当代理流返回 b'' 后，SDK内部会处理结束流程。
 
         print("[AudioRecorder] Recording stopped successfully.")
 
@@ -419,56 +365,28 @@ class ModernButton(QPushButton):
         if self._primary:
             style = """
                 QPushButton {
-                    background-color: #007AFF;
-                    color: white;
-                    border: none;
-                    border-radius: 22px;
-                    padding: 12px 24px;
-                    font-weight: 500;
-                    font-size: 14px;
-                    min-width: 100px;
+                    background-color: #007AFF; color: white; border: none; border-radius: 22px;
+                    padding: 12px 24px; font-weight: 500; font-size: 14px; min-width: 100px;
                 }
-                QPushButton:hover {
-                    background-color: #0056CC;
-                }
-                QPushButton:pressed {
-                    background-color: #004999;
-                    padding: 13px 25px 11px 23px;
-                }
-                QPushButton:disabled {
-                    background-color: #E5E5EA;
-                    color: #8E8E93;
-                }
+                QPushButton:hover { background-color: #0056CC; }
+                QPushButton:pressed { background-color: #004999; padding: 13px 25px 11px 23px; }
+                QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }
             """
         else:
             style = """
                 QPushButton {
-                    background-color: #8E8E93;
-                    color: white;
-                    border: none;
-                    border-radius: 22px;
-                    padding: 12px 24px;
-                    font-weight: 500;
-                    font-size: 14px;
-                    min-width: 100px;
+                    background-color: #8E8E93; color: white; border: none; border-radius: 22px;
+                    padding: 12px 24px; font-weight: 500; font-size: 14px; min-width: 100px;
                 }
-                QPushButton:hover {
-                    background-color: #6D6D70;
-                }
-                QPushButton:pressed {
-                    background-color: #48484A;
-                    padding: 13px 25px 11px 23px;
-                }
-                QPushButton:disabled {
-                    background-color: #E5E5EA;
-                    color: #8E8E93;
-                }
+                QPushButton:hover { background-color: #6D6D70; }
+                QPushButton:pressed { background-color: #48484A; padding: 13px 25px 11px 23px; }
+                QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }
             """
         self.setStyleSheet(style)
 
 
 class ExportButton(ModernButton):
-    """导出按钮自定义样式（小型按钮，适配右上角）"""
+    """导出按钮自定义样式"""
     def __init__(self, text: str = "导出会话") -> None:
         super().__init__(text, primary=False)
         self._setup_export_style()
@@ -476,38 +394,19 @@ class ExportButton(ModernButton):
     def _setup_export_style(self) -> None:
         self.setStyleSheet("""
             QPushButton {
-                background-color: #34C759;
-                color: white;
-                border: none;
-                border-radius: 18px;
-                padding: 8px 16px;
-                font-weight: 500;
-                font-size: 12px;
-                min-width: 80px;
+                background-color: #34C759; color: white; border: none; border-radius: 18px;
+                padding: 8px 16px; font-weight: 500; font-size: 12px; min-width: 80px;
             }
-            QPushButton:hover {
-                background-color: #28A745;
-            }
-            QPushButton:pressed {
-                background-color: #1F8834;
-                padding: 9px 17px 7px 15px;
-            }
-            QPushButton:disabled {
-                background-color: #E5E5EA;
-                color: #8E8E93;
-            }
+            QPushButton:hover { background-color: #28A745; }
+            QPushButton:pressed { background-color: #1F8834; padding: 9px 17px 7px 15px; }
+            QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }
         """)
         self.setFixedSize(100, 36)
 
 
 class ChatBubble(QFrame):
-    """聊天气泡组件，支持显示说话人ID"""
-    def __init__(
-        self,
-        text: str,
-        role_id: int,
-        is_temporary: bool = False
-    ) -> None:
+    """聊天气泡组件"""
+    def __init__(self, text: str, role_id: int, is_temporary: bool = False) -> None:
         super().__init__()
         self._text = text
         self._role_id = role_id
@@ -579,7 +478,7 @@ class ChatBubble(QFrame):
 
 
 class ChatDisplay(QScrollArea):
-    """聊天显示区域，负责展示识别结果"""
+    """聊天显示区域"""
     def __init__(self) -> None:
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
@@ -606,7 +505,7 @@ class ChatDisplay(QScrollArea):
 
     def add_message(self, text: str, role_id: int) -> None:
         if text.strip():
-            print(f"[ChatDisplay] Adding final message for Role {role_id}: '{text.strip()}'")
+            # print(f"[ChatDisplay] Adding final message for Role {role_id}: '{text.strip()}'")
             bubble = ChatBubble(text.strip(), role_id, is_temporary=False)
             self._layout.insertWidget(self._layout.count() - 1, bubble)
             self._auto_scroll()
@@ -618,7 +517,7 @@ class ChatDisplay(QScrollArea):
             print(f"[ChatDisplay] Role changed during temp message. Completing old bubble for Role {self._current_role_id}.")
             self.complete_temp_message(self._current_temp_bubble._text)
         if self._current_temp_bubble is None or self._current_role_id != role_id:
-            print(f"[ChatDisplay] Creating new temp bubble for Role {role_id}.")
+            # print(f"[ChatDisplay] Creating new temp bubble for Role {role_id}.")
             self._current_role_id = role_id
             self._current_temp_bubble = ChatBubble(text.strip(), role_id, is_temporary=True)
             self._layout.insertWidget(self._layout.count() - 1, self._current_temp_bubble)
@@ -629,7 +528,7 @@ class ChatDisplay(QScrollArea):
     def complete_temp_message(self, final_text: str) -> None:
         if self._current_temp_bubble is not None:
             if final_text.strip():
-                print(f"[ChatDisplay] Completing temp message with text: '{final_text}'")
+                # print(f"[ChatDisplay] Completing temp message with text: '{final_text}'")
                 if final_text[-1] not in '。，,.;；？！':
                     final_text += '。'
                 self._current_temp_bubble.update_text(final_text)
@@ -658,7 +557,7 @@ class ChatDisplay(QScrollArea):
             self._current_temp_bubble = None
 
     def add_system_message(self, text: str) -> None:
-        print(f"[ChatDisplay] Adding system message: '{text}'")
+        # print(f"[ChatDisplay] Adding system message: '{text}'")
         system_label = QLabel(text)
         system_label.setAlignment(Qt.AlignCenter)
         system_label.setStyleSheet("QLabel { color: #8E8E93; font-size: 12px; padding: 5px; background: transparent; }")
