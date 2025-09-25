@@ -11,6 +11,9 @@ from typing import (
     Generator,
     List
 )
+# 【日志】导入traceback模块，用于打印完整的错误堆栈
+import traceback
+
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -20,8 +23,7 @@ from PyQt5.QtWidgets import (
     QScrollArea,
     QVBoxLayout,
     QWidget,
-    QFileDialog,
-    QHBoxLayout
+    QFileDialog
 )
 from PyQt5.QtCore import (
     pyqtSignal,
@@ -50,14 +52,12 @@ APP_ID = os.getenv('APP_ID')
 API_KEY = os.getenv('API_KEY')
 
 # 音频参数
-CHUNK_SIZE = 1280  # 与讯飞RTASR推荐的CHUNK一致
+CHUNK_SIZE = 1280
 AUDIO_FORMAT = pyaudio.paInt16
 CHANNELS = 1
 SAMPLE_RATE = 16000
 WAVEFORM_BUFFER_SIZE = 2048
-# 音频发送间隔（40ms，符合讯飞推荐）
 AUDIO_SEND_INTERVAL = 0.04  # 40ms
-# 超时时间（15秒，符合讯飞要求）
 UPLOAD_TIMEOUT = 15.0
 
 
@@ -84,7 +84,8 @@ class AsrListener(RtasrCallback):
         self._segment_ended: Dict[int, bool] = {}
 
     def chunk(self, chunk: str, **kwargs) -> None:
-        """处理每个识别片段，适配实际返回的数据格式"""
+        # 【日志】打印从讯飞服务器收到的原始数据
+        print(f"--- [RECV] 收到数据 <-- {chunk}")
         try:
             data = json.loads(chunk)
             
@@ -143,7 +144,6 @@ class AsrListener(RtasrCallback):
                 
                 if result_type == "1":
                     self._signals.change_signal.emit(full_text, current_role)
-                    print(f"发射中间结果：{full_text}（角色{current_role}）")
                 
                 elif result_type == "0" and not self._segment_ended[seg_id]:
                     self._signals.end_signal.emit(full_text, current_role)
@@ -151,32 +151,24 @@ class AsrListener(RtasrCallback):
                     self._current_idx = seg_id
                     self._segment_ended[seg_id] = True
                     self._signals.new_message_signal.emit(full_text, current_role, current_time)
-                    print(f"发射最终结果：{full_text}（角色{current_role}，时间：{current_time}）")
                 
                 elif result_type == "0" and self._segment_ended[seg_id]:
-                    print(f"忽略重复的最终结果：{full_text}（segment {seg_id} 已结束）")
+                    pass # 忽略重复最终结果
                 
                 elif result_type == "2":
                     self._signals.complete_signal.emit(data)
                     self._signals.status_signal.emit("识别完成")
                     end_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     self._signals.new_message_signal.emit("=== 会话结束 ===", 0, end_time)
-                    print("发射识别结束信号")
-                
-                else:
-                    print(f"未知的结果类型: {result_type}")
 
-        except json.JSONDecodeError as e:
-            err_msg = f"JSON解析错误: {str(e)}, 原始数据: {chunk[:100]}"
-            print(err_msg)
-            self._signals.error_signal.emit({"message": err_msg})
         except Exception as e:
-            err_msg = f"解析错误: {str(e)}"
-            print(err_msg)
-            self._signals.error_signal.emit({"message": err_msg})
+            # 【日志】增强错误捕获
+            print(f"--- [ERROR] AsrListener.chunk 解析数据时出错 ---")
+            traceback.print_exc()
 
 
 class AudioRecorder:
+    """音频录制器，负责采集麦克风输入并发送给ASR引擎"""
     def __init__(self) -> None:
         self._is_recording: bool = False
         self._pyaudio: Optional[pyaudio.PyAudio] = None
@@ -192,31 +184,57 @@ class AudioRecorder:
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
 
+    # 【日志】重点监控此方法
     def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
+        print("--- [DEBUG] 进入 AudioRecorder.start 方法 ---")
         try:
             self._client = client
             self._listener = listener
             self._is_recording = True
             self._last_send_time = time.time()
 
-            self._pyaudio = pyaudio.PyAudio()
-            self._stream = self._pyaudio.open(
-                format=AUDIO_FORMAT, channels=CHANNELS, rate=SAMPLE_RATE,
-                input=True, frames_per_buffer=CHUNK_SIZE
-            )
+            # 【日志】第一处关键点：初始化PyAudio
+            try:
+                print("[DEBUG] 正在初始化 PyAudio...")
+                self._pyaudio = pyaudio.PyAudio()
+                print("[DEBUG] PyAudio 初始化成功。")
+                print("[DEBUG] 正在打开麦克风音频流...")
+                self._stream = self._pyaudio.open(
+                    format=AUDIO_FORMAT, channels=CHANNELS, rate=SAMPLE_RATE,
+                    input=True, frames_per_buffer=CHUNK_SIZE
+                )
+                print("[DEBUG] 麦克风音频流打开成功。")
+            except Exception as e:
+                print(f"--- [ERROR] 初始化PyAudio或打开麦克风失败！ ---")
+                traceback.print_exc() # 打印详细的堆栈错误
+                return False, f"音频设备错误: {e}"
 
-            self._generator = client.stream(self._stream)
-            
+            # 【日志】第二处关键点：与讯飞服务器建立连接
+            try:
+                print("[DEBUG] 正在调用 client.stream() 与讯飞服务器建立连接...")
+                self._generator = client.stream(self._stream)
+                print("[DEBUG] client.stream() 调用成功，连接已建立。")
+            except Exception as e:
+                print(f"--- [ERROR] 调用 client.stream() 建立连接时失败！这通常是网络或认证问题。 ---")
+                traceback.print_exc()
+                return False, f"连接讯飞服务器失败: {e}"
+
+            # 【日志】第三处关键点：启动线程
+            print("[DEBUG] 正在启动音频录制和结果处理线程...")
             self._thread = threading.Thread(target=self._record_loop, daemon=True)
             self._thread.start()
-
             self._result_thread = threading.Thread(target=self._process_results, daemon=True)
             self._result_thread.start()
+            print("[DEBUG] 所有线程已成功启动。")
 
             device_info = self._pyaudio.get_default_input_device_info()
             device_name = device_info.get('name', '未知设备')
+            print(f"[DEBUG] AudioRecorder.start 方法成功结束。设备: {device_name}")
             return True, f"录音开始 - 设备: {device_name}"
+        
         except Exception as e:
+            print(f"--- [ERROR] AudioRecorder.start 方法发生未知顶级错误 ---")
+            traceback.print_exc()
             return False, f"录音启动失败: {str(e)}"
 
     def _record_loop(self) -> None:
@@ -225,26 +243,22 @@ class AudioRecorder:
                 current_time = time.time()
                 if current_time - self._last_send_time > UPLOAD_TIMEOUT:
                     error_msg = f"音频上传超时（超过{UPLOAD_TIMEOUT}秒）"
-                    print(error_msg)
                     if self._listener and hasattr(self._listener, '_signals'):
                         self._listener._signals.error_signal.emit({"message": error_msg})
                     self.stop()
                     return
-
                 data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
                 audio_data = np.frombuffer(data, dtype=np.int16)
                 normalized = audio_data.astype(np.float32) / 32768.0
-
                 shift_size = len(normalized)
                 self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
                 self._waveform_data[-shift_size:] = normalized
-
-                if self._data_callback:
-                    self._data_callback(self._waveform_data.copy())
+                if self._data_callback: self._data_callback(self._waveform_data.copy())
                 self._last_send_time = current_time
                 time.sleep(AUDIO_SEND_INTERVAL)
         except Exception as e:
-            print(f"录音错误: {e}")
+            print(f"--- [ERROR] _record_loop 录音循环中出错 ---")
+            traceback.print_exc()
             if self._listener and hasattr(self._listener, '_signals'):
                 self._listener._signals.error_signal.emit({"message": f"录音错误: {str(e)}"})
 
@@ -256,7 +270,8 @@ class AudioRecorder:
                 if result: self._listener.chunk(result)
                 time.sleep(0.001)
         except Exception as e:
-            print(f"处理结果错误: {e}")
+            print(f"--- [ERROR] _process_results 处理结果时出错 ---")
+            traceback.print_exc()
             if self._listener and hasattr(self._listener, '_signals'):
                 self._listener._signals.error_signal.emit({"message": f"处理结果错误: {str(e)}"})
 
@@ -265,28 +280,26 @@ class AudioRecorder:
         try:
             if self._client and hasattr(self._client, 'send'):
                 end_signal = json.dumps({"end": True}).encode('utf-8')
+                print(f"--- [SEND] 发送结束标志 --> {end_signal.decode()}")
                 self._client.send(end_signal)
-                print("已发送结束标识")
         except Exception as e:
             print(f"发送结束标识错误: {e}")
-
         if self._thread and self._thread.is_alive(): self._thread.join(timeout=1.0)
         if hasattr(self, '_result_thread') and self._result_thread and self._result_thread.is_alive():
             self._result_thread.join(timeout=1.0)
-
         if self._stream:
             try:
                 if self._stream.is_active(): self._stream.stop_stream()
                 self._stream.close()
             except Exception as e: print(f"关闭音频流错误: {e}")
         if self._pyaudio: self._pyaudio.terminate()
-        
         self._stream = None; self._pyaudio = None; self._client = None; self._listener = None
         print("录音资源已停止并清理")
 
-    def get_waveform_data(self) -> np.ndarray: return self._waveform_data.copy()
+    def get_waveform_data(self) -> np.ndarray:
+        return self._waveform_data.copy()
 
-# ... [ModernButton, ExportButton, ChatBubble classes remain unchanged] ...
+
 class ModernButton(QPushButton):
     """自定义按钮样式"""
     def __init__(self, text: str, primary: bool = True, icon: Optional[QIcon] = None) -> None:
@@ -325,7 +338,7 @@ class ModernButton(QPushButton):
 
 
 class ExportButton(ModernButton):
-    """导出按钮自定义样式（小型按钮，适配右上角）"""
+    """导出按钮自定义样式"""
     def __init__(self, text: str = "导出会话") -> None:
         super().__init__(text, primary=False)
         self._setup_export_style()
@@ -345,7 +358,7 @@ class ExportButton(ModernButton):
 
 
 class ChatBubble(QFrame):
-    """聊天气泡组件，支持显示说话人ID"""
+    """聊天气泡组件"""
     def __init__(self, text: str, role_id: int, is_temporary: bool = False) -> None:
         super().__init__()
         self._text = text; self._role_id = role_id; self._is_temporary = is_temporary
@@ -354,16 +367,13 @@ class ChatBubble(QFrame):
     def _setup_ui(self) -> None:
         layout = QHBoxLayout(self); layout.setContentsMargins(10, 5, 10, 5)
         if self._role_id == 1: layout.addStretch(1)
-
         bubble_text = f"（说话人{self._role_id}）{self._text}"; bubble = QLabel(bubble_text)
         bubble.setWordWrap(True); bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
         bubble.setFont(QFont("微软雅黑", 11)); font_metrics = QFontMetrics(bubble.font())
         text_width = font_metrics.width(bubble_text); bubble_padding = 48
         min_width = max(60, text_width + bubble_padding); max_width = 450
-
         if text_width + bubble_padding > max_width: bubble.setFixedWidth(max_width)
         else: bubble.setFixedWidth(min_width)
-
         if self._role_id == 1:
             style = "background-color: {}; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;"
             bubble.setStyleSheet(style.format("#C7C7CC" if self._is_temporary else "#007AFF"))
@@ -372,7 +382,6 @@ class ChatBubble(QFrame):
             bubble.setStyleSheet(style.format("#C7CCCA" if self._is_temporary else "#34C759"))
         else:
             bubble.setStyleSheet("background-color: #F2F2F7; color: #8E8E93; border-radius: 18px; padding: 10px 14px; margin: 2px;")
-        
         layout.addWidget(bubble)
         if self._role_id != 1: layout.addStretch(1)
 
@@ -396,8 +405,9 @@ class ChatBubble(QFrame):
                 elif self._role_id >= 2:
                     bubble.setStyleSheet("background-color: #34C759; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
 
+
 class ChatDisplay(QScrollArea):
-    """聊天显示区域，负责展示识别结果"""
+    """聊天显示区域"""
     def __init__(self) -> None:
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
@@ -416,15 +426,14 @@ class ChatDisplay(QScrollArea):
             QScrollBar::handle:vertical { background-color: #C7C7CC; border-radius: 4px; min-height: 20px; }
             QScrollBar::handle:vertical:hover { background-color: #AEAEB2; }
         """)
-    
-    # 【新增】清空聊天界面的方法
+
     def clear(self) -> None:
         if self._current_temp_bubble:
             self._current_temp_bubble.deleteLater(); self._current_temp_bubble = None
         while self._layout.count() > 1:
             item = self._layout.takeAt(0)
             if item.widget(): item.widget().deleteLater()
-    
+
     def add_message(self, text: str, role_id: int) -> None:
         if text.strip():
             bubble = ChatBubble(text.strip(), role_id, is_temporary=False)
@@ -434,8 +443,7 @@ class ChatDisplay(QScrollArea):
     def update_temp_message(self, text: str, role_id: int) -> None:
         if not text.strip(): return
         if self._current_temp_bubble is not None and self._current_role_id != role_id:
-            self.complete_temp_message(self._current_temp_bubble._text)  # type: ignore
-
+            self.complete_temp_message(self._current_temp_bubble._text)
         if self._current_temp_bubble is None or self._current_role_id != role_id:
             self._current_role_id = role_id
             self._current_temp_bubble = ChatBubble(text.strip(), role_id, is_temporary=True)
@@ -475,12 +483,10 @@ class SpeechRecognitionApp(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._recorder = AudioRecorder()
-        # 【修改】客户端和监听器在开始时才创建，初始为None
         self._client: Optional[RtasrClient] = None
         self._listener: Optional[AsrListener] = None
         self._signals = SignalEmitter()
         self._conversation_records: List[Tuple[str, int, str]] = []
-
         self._init_ui()
         self._connect_signals()
         self._setup_waveform()
@@ -492,8 +498,7 @@ class SpeechRecognitionApp(QWidget):
         top_layout = QHBoxLayout()
         title = QLabel("门诊医患对话数据采集（带角色区分）"); title.setAlignment(Qt.AlignLeft)
         title.setStyleSheet("QLabel { font-size: 20px; font-weight: 600; color: #1D1D1F; background: transparent; padding: 15px 0; }")
-        top_layout.addWidget(title)
-        top_layout.addStretch(1)
+        top_layout.addWidget(title); top_layout.addStretch(1)
         self._export_btn = ExportButton("导出会话"); self._export_btn.clicked.connect(self._export_conversation)
         self._export_btn.setEnabled(False); top_layout.addWidget(self._export_btn)
         main_layout.addLayout(top_layout)
@@ -535,95 +540,79 @@ class SpeechRecognitionApp(QWidget):
 
     def _initialize_session(self) -> bool:
         """为新会话初始化讯飞RTASR客户端和监听器（使用您原来的参数）"""
+        print("\n--- [DEBUG] 进入 _initialize_session 方法 ---")
         try:
+            print(f"[DEBUG] 检查环境变量 APP_ID 和 API_KEY...")
+            safe_app_id = f"{APP_ID[:4]}...{APP_ID[-4:]}" if APP_ID and len(APP_ID) > 8 else "未设置或过短"
+            safe_api_key = f"{API_KEY[:4]}...{API_KEY[-4:]}" if API_KEY and len(API_KEY) > 8 else "未设置或过短"
+            print(f"[DEBUG] APP_ID: {safe_app_id}")
+            print(f"[DEBUG] API_KEY: {safe_api_key}")
             if not APP_ID or not API_KEY:
-                raise ValueError("请在 .env 文件中配置 APP_ID 和 API_KEY")
-
+                raise ValueError("环境变量 APP_ID 或 API_KEY 未加载，请检查 .env 文件是否存在且配置正确。")
             self._listener = AsrListener(self._signals)
-            
-            # 【重要】此处完全使用您代码中原有的API参数，未做任何修改
-            self._client = RtasrClient(
-                app_id=APP_ID,
-                api_key=API_KEY,
-                role_type=2,       # 启用角色分离（讯飞文档：1=启用，0=禁用）
-                pd="medical",
-                vad_mdn=1000,      # 静音检测阈值（1000ms，避免截断）
-                lang="cn"          # 语言：中文
-            )
+            rtasr_params = { "app_id": APP_ID, "api_key": "YOUR_API_KEY", "role_type": 2, "pd": "medical", "vad_mdn": 1000, "lang": "cn" }
+            print(f"[DEBUG] 准备使用以下参数初始化 RtasrClient: \n{json.dumps(rtasr_params, indent=4)}")
+            print("[DEBUG] 正在初始化 RtasrClient...")
+            self._client = RtasrClient(app_id=APP_ID, api_key=API_KEY, role_type=2, pd="medical", vad_mdn=1000, lang="cn")
             self._client.callback = self._listener
-
+            print("[DEBUG] RtasrClient 初始化成功。")
             self._update_status("初始化成功，准备开始")
+            print("--- [DEBUG] _initialize_session 方法成功结束 ---")
             return True
         except Exception as e:
+            print(f"--- [ERROR] _initialize_session 方法执行失败！ ---")
+            print("错误类型:", type(e).__name__); print("错误信息:", e)
+            print("--- 详细错误堆栈 ---"); traceback.print_exc(); print("--------------------")
             self._update_status(f"初始化失败: {str(e)}")
-            self._client = None
-            self._listener = None
+            self._client = None; self._listener = None
             return False
 
     def _start_recognition(self) -> None:
         """开始识别：创建新会话并启动录音"""
-        if not self._initialize_session(): return
-
+        print("\n================== [EVENT] 点击了“开始录音” ==================")
+        print("--- [DEBUG] 进入 _start_recognition 方法 ---")
+        if not self._initialize_session():
+            print("--- [DEBUG] _initialize_session 返回失败，启动流程中止。 ---")
+            return
         try:
-            self._chat_display.clear()
-            self._conversation_records.clear()
-            self._export_btn.setEnabled(False)
-            
-            if not self._client or not self._listener:
-                raise RuntimeError("客户端或监听器未能成功初始化")
-
+            self._chat_display.clear(); self._conversation_records.clear(); self._export_btn.setEnabled(False)
+            if not self._client or not self._listener: raise RuntimeError("客户端或监听器未能成功初始化")
+            print("[DEBUG] 初始化成功，准备调用 self._recorder.start...")
             success, message = self._recorder.start(self._client, self._listener)
-
+            print(f"[DEBUG] self._recorder.start 返回: success={success}, message='{message}'")
             if success:
-                self._start_btn.setEnabled(False)
-                self._stop_btn.setEnabled(True)
-                self._update_status(message)
+                self._start_btn.setEnabled(False); self._stop_btn.setEnabled(True)
+                self._update_status(message); print("[DEBUG] UI状态更新：开始按钮禁用，停止按钮启用。")
             else:
-                self._update_status(message)
-                self._start_btn.setEnabled(True)
-                self._stop_btn.setEnabled(False)
+                self._update_status(message); self._start_btn.setEnabled(True)
+                self._stop_btn.setEnabled(False); print("[DEBUG] 启动失败，UI状态重置。")
         except Exception as e:
+            print(f"--- [ERROR] _start_recognition 方法在调用 recorder 后发生未知错误 ---"); traceback.print_exc()
             self._update_status(f"启动失败: {str(e)}")
 
     def _stop_recognition(self) -> None:
-        """停止识别"""
         try:
-            self._recorder.stop()
-            self._start_btn.setEnabled(True)
-            self._stop_btn.setEnabled(False)
-            self._update_status("已停止")
-            
-            self._client = None
-            self._listener = None
-            
-            if len(self._conversation_records) > 2:
-                self._export_btn.setEnabled(True)
-        except Exception as e:
-            self._update_status(f"停止失败: {str(e)}")
+            self._recorder.stop(); self._start_btn.setEnabled(True); self._stop_btn.setEnabled(False)
+            self._update_status("已停止"); self._client = None; self._listener = None
+            if len(self._conversation_records) > 2: self._export_btn.setEnabled(True)
+        except Exception as e: self._update_status(f"停止失败: {str(e)}")
 
     def _on_recognition_start(self, _: dict) -> None: self._chat_display.add_system_message("开始识别")
     def _on_sentence_begin(self, _: dict) -> None: self._chat_display.clear_temp_message()
-
     def _on_result_change(self, current_text: str, role_id: int) -> None:
-        if current_text.strip():
-            self._chat_display.update_temp_message(current_text, role_id)
+        if current_text.strip(): self._chat_display.update_temp_message(current_text, role_id)
 
     def _on_sentence_end(self, full_sentence: str, role_id: int) -> None:
-        """【修复】只完成临时气泡，不再额外添加，避免UI重复"""
-        if full_sentence.strip():
-            self._chat_display.complete_temp_message(full_sentence)
-        else:
-            self._chat_display.clear_temp_message()
+        if full_sentence.strip(): self._chat_display.complete_temp_message(full_sentence)
+        else: self._chat_display.clear_temp_message()
 
     def _on_recognition_complete(self, _: dict) -> None:
-        self._chat_display.add_system_message("识别完成")
-        self._stop_recognition()
+        self._chat_display.add_system_message("识别完成"); self._stop_recognition()
 
     def _on_recognition_error(self, response: dict) -> None:
         error_msg = response.get('message', '未知错误')
         self._chat_display.add_system_message(f"识别失败: {error_msg}")
-        self._stop_recognition()
-        self._chat_display.clear_temp_message()
+        self._stop_recognition(); self._chat_display.clear_temp_message()
 
     def _update_status(self, message: str) -> None:
         self._status_label.setText(message); print(f"状态: {message}")
@@ -635,11 +624,9 @@ class SpeechRecognitionApp(QWidget):
     def _export_conversation(self) -> None:
         if not self._conversation_records:
             self._chat_display.add_system_message("无会话记录可导出"); return
-
         default_filename = f"医患对话记录_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
         file_path, _ = QFileDialog.getSaveFileName(self, "导出会话记录", default_filename, "Text Files (*.txt);;All Files (*)")
         if not file_path: return
-
         try:
             with open(file_path, 'w', encoding='utf-8') as f:
                 f.write("=== 门诊医患对话记录 ===\n")
@@ -658,8 +645,10 @@ class SpeechRecognitionApp(QWidget):
 
 
 def main() -> None:
-    app = QApplication(sys.argv); app.setStyle('Fusion')
-    window = SpeechRecognitionApp(); window.show()
+    app = QApplication(sys.argv)
+    app.setStyle('Fusion')
+    window = SpeechRecognitionApp()
+    window.show()
     sys.exit(app.exec_())
 
 
