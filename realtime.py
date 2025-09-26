@@ -91,6 +91,10 @@ class AsrDebugListener(RtasrCallback):
 class AudioDebugRecorder:
     """调试用的音频录制器，负责采集并发送音频到API"""
     def __init__(self):
+        self.reset()
+
+    def reset(self):
+        """重置录音器状态，准备重新开始"""
         self._is_recording = False
         self._pyaudio = None
         self._stream = None
@@ -102,6 +106,11 @@ class AudioDebugRecorder:
 
     def start(self):
         """开始录音并发送到API"""
+        # 如果正在录音则返回
+        if self._is_recording:
+            print("📝 已经在录音中")
+            return True
+
         try:
             # 验证API配置
             if not APP_ID or not API_KEY:
@@ -140,7 +149,7 @@ class AudioDebugRecorder:
             # 打印设备信息
             device_info = self._pyaudio.get_default_input_device_info()
             print(f"🎤 开始录音 (设备: {device_info.get('name', '未知设备')})")
-            print("提示: 输入 'stop' 并回车停止录音，或按Ctrl+C退出")
+            print("提示: 输入 'stop' 停止录音, 'start' 重新开始, 'exit' 退出程序")
             return True
 
         except Exception as e:
@@ -181,6 +190,7 @@ class AudioDebugRecorder:
     def stop(self):
         """停止录音并清理资源"""
         if not self._is_recording:  # 避免重复停止
+            print("⏹️ 没有在录音中")
             return
             
         print("\n正在停止录音...")
@@ -214,41 +224,68 @@ class AudioDebugRecorder:
                 print(f"终止音频设备失败: {e}")
 
         print("录音已停止，资源已清理")
+        print("提示: 输入 'start' 重新开始录音, 'exit' 退出程序")
+
+    @property
+    def is_recording(self):
+        """返回当前是否在录音状态"""
+        return self._is_recording
 
 
-def input_monitor(recorder):
-    """监控用户输入，用于主动停止录音"""
-    while True:
-        user_input = input().strip().lower()
-        if user_input == 'stop':
-            recorder.stop()
-            break
-        elif user_input:
-            print("未知命令，输入 'stop' 停止录音")
+def input_monitor(recorder, exit_event):
+    """监控用户输入，处理start/stop/exit命令"""
+    while not exit_event.is_set():
+        try:
+            user_input = input().strip().lower()
+            if user_input == 'stop':
+                recorder.stop()
+            elif user_input == 'start':
+                recorder.start()
+            elif user_input == 'exit':
+                print("准备退出程序...")
+                if recorder.is_recording:
+                    recorder.stop()
+                exit_event.set()
+                break
+            elif user_input:
+                print("未知命令，请使用: 'start' 开始录音, 'stop' 停止录音, 'exit' 退出程序")
+        except Exception as e:
+            print(f"输入处理错误: {e}")
+            continue
 
 
 def main():
     print("===== 语音识别API调试工具 =====")
+    print("支持多次录音功能，输入命令控制:")
+    print("- 'start' 开始录音")
+    print("- 'stop' 停止录音")
+    print("- 'exit' 退出程序")
+    
     recorder = AudioDebugRecorder()
+    exit_event = threading.Event()
     
     try:
-        if recorder.start():
-            # 启动输入监控线程
-            input_thread = threading.Thread(target=input_monitor, args=(recorder,), daemon=True)
-            input_thread.start()
+        # 启动输入监控线程
+        input_thread = threading.Thread(target=input_monitor, args=(recorder, exit_event), daemon=True)
+        input_thread.start()
+        
+        # 等待退出信号
+        while not exit_event.is_set():
+            time.sleep(0.5)
             
-            # 保持主程序运行
-            while recorder._is_recording:
-                time.sleep(0.5)
-                
-            print("程序已退出")
+        print("程序已退出")
     except KeyboardInterrupt:
-        recorder.stop()
+        print("\n收到中断信号，正在退出...")
+        if recorder.is_recording:
+            recorder.stop()
+        exit_event.set()
         print("程序已退出")
     except Exception as e:
         print(f"程序异常: {e}")
         traceback.print_exc()
-        recorder.stop()
+        if recorder.is_recording:
+            recorder.stop()
+        exit_event.set()
 
 
 if __name__ == "__main__":
