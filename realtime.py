@@ -140,7 +140,7 @@ class AudioDebugRecorder:
             # 打印设备信息
             device_info = self._pyaudio.get_default_input_device_info()
             print(f"🎤 开始录音 (设备: {device_info.get('name', '未知设备')})")
-            print("提示: 按Ctrl+C停止录音")
+            print("提示: 输入 'stop' 并回车停止录音，或按Ctrl+C退出")
             return True
 
         except Exception as e:
@@ -180,6 +180,9 @@ class AudioDebugRecorder:
 
     def stop(self):
         """停止录音并清理资源"""
+        if not self._is_recording:  # 避免重复停止
+            return
+            
         print("\n正在停止录音...")
         self._is_recording = False
         self._stop_event.set()
@@ -213,15 +216,32 @@ class AudioDebugRecorder:
         print("录音已停止，资源已清理")
 
 
+def input_monitor(recorder):
+    """监控用户输入，用于主动停止录音"""
+    while True:
+        user_input = input().strip().lower()
+        if user_input == 'stop':
+            recorder.stop()
+            break
+        elif user_input:
+            print("未知命令，输入 'stop' 停止录音")
+
+
 def main():
     print("===== 语音识别API调试工具 =====")
     recorder = AudioDebugRecorder()
     
     try:
         if recorder.start():
-            # 保持程序运行
-            while True:
-                time.sleep(1)
+            # 启动输入监控线程
+            input_thread = threading.Thread(target=input_monitor, args=(recorder,), daemon=True)
+            input_thread.start()
+            
+            # 保持主程序运行
+            while recorder._is_recording:
+                time.sleep(0.5)
+                
+            print("程序已退出")
     except KeyboardInterrupt:
         recorder.stop()
         print("程序已退出")
