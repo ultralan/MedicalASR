@@ -305,6 +305,9 @@ class AsrListener(RtasrCallback):
         except Exception: 
             traceback.print_exc()
 
+# ======================================================================
+# START: CORRECTED AudioRecorder CLASS
+# ======================================================================
 class AudioRecorder:
     def __init__(self) -> None:
         self._is_recording: bool = False
@@ -312,17 +315,13 @@ class AudioRecorder:
         self._stream: Optional[pyaudio.Stream] = None
         self._client: Optional[RtasrClient] = None
         self._listener: Optional[AsrListener] = None
-        self._thread: Optional[threading.Thread] = None
+        self._record_thread: Optional[threading.Thread] = None
         self._result_thread: Optional[threading.Thread] = None
         self._waveform_data: np.ndarray = np.zeros(WAVEFORM_BUFFER_SIZE)
         self._data_callback: Optional[Callable[[np.ndarray], None]] = None
         self._generator: Optional[Generator] = None
-        self._last_send_time: float = 0.0
-        self._lock = threading.RLock()  # 使用可重入锁，允许同一线程多次获取
-        self._stop_event = threading.Event()  # 用于线程间通信的事件
-        self._stream_closed = False  # 跟踪音频流是否已关闭
-        # 新增原子布尔值用于线程间安全通信
-        self._stream_valid = False
+        self._stop_event = threading.Event()
+        self._lock = threading.Lock()
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -331,18 +330,12 @@ class AudioRecorder:
         with self._lock:
             if self._is_recording:
                 return False, "已经在录音中"
-                
+            
             try:
-                # 重置状态变量
                 self._stop_event.clear()
-                self._stream_closed = False
-                self._stream_valid = False  # 初始化为无效
-                
                 self._client = client
                 self._listener = listener
-                self._is_recording = True
-                self._last_send_time = time.time()
-                
+
                 self._pyaudio = pyaudio.PyAudio()
                 self._stream = self._pyaudio.open(
                     format=AUDIO_FORMAT,
@@ -352,12 +345,12 @@ class AudioRecorder:
                     frames_per_buffer=CHUNK_SIZE
                 )
                 
-                # 标记流为有效
-                self._stream_valid = True
+                self._is_recording = True
                 
-                self._generator = client.stream(self._stream)
-                self._thread = threading.Thread(target=self._record_loop, daemon=True)
-                self._thread.start()
+                self._generator = self._client.stream(self._stream)
+                
+                self._record_thread = threading.Thread(target=self._record_loop, daemon=True)
+                self._record_thread.start()
                 
                 self._result_thread = threading.Thread(target=self._process_results, daemon=True)
                 self._result_thread.start()
@@ -365,25 +358,18 @@ class AudioRecorder:
                 device_info = self._pyaudio.get_default_input_device_info()
                 device_name = device_info.get('name', '未知设备')
                 return True, f"录音开始 - 设备: {device_name}"
-                
+
             except Exception as e:
                 traceback.print_exc()
-                self._cleanup_resources()  # 发生错误时清理资源
+                self._cleanup_resources()
+                self._is_recording = False
                 return False, f"录音启动失败: {e}"
 
     def _record_loop(self) -> None:
-        try:
-            while not self._stop_event.is_set() and self._is_recording:
-                # 检查流是否有效
-                if not self._stream_valid or self._stream_closed:
-                    break
-                    
-                try:
-                    # 检查流是否仍然有效
-                    if not self._stream or self._stream.is_stopped():
-                        break
-                        
-                    # 使用非阻塞方式读取数据，避免线程阻塞
+        while not self._stop_event.is_set():
+            try:
+                # Use a small timeout to make the read non-blocking
+                if self._stream and self._stream.is_active():
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
                     audio_data = np.frombuffer(data, dtype=np.int16)
                     normalized = audio_data.astype(np.float32) / 32768.0
@@ -394,117 +380,97 @@ class AudioRecorder:
                     
                     if self._data_callback:
                         self._data_callback(self._waveform_data.copy())
-                        
-                    # 检查是否需要停止
-                    if self._stop_event.wait(AUDIO_SEND_INTERVAL):
-                        break
-                except Exception as e:
-                    print(f"录音循环错误: {e}")
-                    # 检查是否是流已关闭的预期错误
-                    if "Invalid stream pointer" in str(e) or not self._stream_valid:
-                        break
-                    if self._stop_event.is_set() or not self._is_recording or self._stream_closed:
-                        break
-        except Exception:
-            traceback.print_exc()
-        finally:
-            print("录音循环已结束")
+                else:
+                    # Stream is not active, break the loop
+                    break
+            except (IOError, OSError) as e:
+                # This can happen if the stream is closed while read is waiting
+                print(f"录音循环中发生IO错误 (属正常关闭流程): {e}")
+                break
+            except Exception as e:
+                print(f"录音循环中发生未知错误: {e}")
+                traceback.print_exc()
+                break
+        print("录音循环已结束")
 
     def _process_results(self) -> None:
-        if not self._generator or not self._listener:
+        if not self._generator:
             return
-            
         try:
             for result in self._generator:
-                # 检查是否需要停止处理结果
-                if self._stop_event.is_set() or not self._is_recording or not self._stream_valid:
+                if self._stop_event.is_set():
                     break
-                if result:
+                if result and self._listener:
                     self._listener.chunk(result)
         except Exception as e:
-            # 忽略停止过程中可能出现的异常
-            if not self._stop_event.is_set() and self._stream_valid:
+            # This exception is expected during shutdown if the stream is closed
+            if not self._stop_event.is_set():
+                print(f"结果处理循环中发生错误: {e}")
                 traceback.print_exc()
             else:
-                print(f"停止过程中捕获异常: {e}")
+                print(f"停止过程中捕获到预期的结果处理异常: {e}")
         finally:
             print("结果处理循环已结束")
 
     def stop(self) -> None:
         with self._lock:
-            if not self._is_recording or self._stop_event.is_set() or self._stream_closed:
+            if not self._is_recording:
                 return
-                
-            # 首先设置停止事件，通知所有线程
-            self._stop_event.set()
-            # 立即标记流为无效
-            self._stream_valid = False
-            
-            # 先停止结果处理线程
-            if self._result_thread and self._result_thread.is_alive():
-                try:
-                    # 等待结果线程结束
-                    self._result_thread.join(timeout=1.0)
-                except Exception as e:
-                    print(f"等待结果线程结束错误: {e}")
 
-            # 安全关闭音频流
-            self._close_audio_stream()
+            # 1. Signal all threads to stop
+            self._stop_event.set()
             
-            # 发送结束信号前检查客户端是否仍然有效
+            # 2. Wait for the recording thread to finish
+            if self._record_thread and self._record_thread.is_alive():
+                self._record_thread.join(timeout=2.0)
+
+            # 3. Send the end signal to the server
             try:
-                if self._client and hasattr(self._client, 'send') and not self._stream_closed:
+                if self._client:
                     end_signal = json.dumps({"end": True}).encode('utf-8')
                     self._client.send(end_signal)
             except Exception as e:
-                print(f"发送结束信号错误: {e}")
+                print(f"发送结束信号时出错: {e}")
 
-        # 等待录音线程结束
-        if self._thread and self._thread.is_alive():
-            try:
-                self._thread.join(timeout=1.0)
-            except Exception as e:
-                print(f"等待录音线程结束错误: {e}")
+            # 4. Wait for the result processing thread to finish
+            if self._result_thread and self._result_thread.is_alive():
+                self._result_thread.join(timeout=2.0)
 
-        # 清理音频资源
-        self._cleanup_resources()
-        
-        with self._lock:
+            # 5. Now, safely clean up all resources
+            self._cleanup_resources()
+            
+            # 6. Reset the recording state
             self._is_recording = False
 
-    def _close_audio_stream(self) -> None:
-        """专门用于关闭音频流的方法，设置流关闭标志"""
-        if self._stream and not self._stream_closed:
+    def _cleanup_resources(self) -> None:
+        """Safely clean up audio resources."""
+        # Close the stream
+        if self._stream:
             try:
-                if not self._stream.is_stopped():
+                if self._stream.is_active():
                     self._stream.stop_stream()
                 self._stream.close()
             except Exception as e:
-                print(f"关闭音频流错误: {e}")
+                print(f"关闭音频流时出错: {e}")
             finally:
-                self._stream_closed = True  # 标记流已关闭
-                self._stream_valid = False  # 标记流无效
                 self._stream = None
 
-    def _cleanup_resources(self) -> None:
-        """安全清理音频资源"""
-        try:
-            # 先清理客户端相关资源
-            self._client = None
-            self._listener = None
-            self._generator = None
-
-            # 确保音频流已关闭
-            self._close_audio_stream()
-
-            if self._pyaudio:
-                try:
-                    self._pyaudio.terminate()
-                except Exception as e:
-                    print(f"终止PyAudio错误: {e}")
+        # Terminate PyAudio
+        if self._pyaudio:
+            try:
+                self._pyaudio.terminate()
+            except Exception as e:
+                print(f"终止PyAudio时出错: {e}")
+            finally:
                 self._pyaudio = None
-        except Exception as e:
-            print(f"清理资源错误: {e}")
+        
+        # Clear client and generator
+        self._client = None
+        self._generator = None
+        self._listener = None
+# ======================================================================
+# END: CORRECTED AudioRecorder CLASS
+# ======================================================================
 
 
 # --- UI 组件类 ---
@@ -656,7 +622,7 @@ class SpeechRecognitionApp(QWidget):
         # 新增：USB设备选择下拉框
         self._usb_combo = QComboBox()
         self._usb_combo.setStyleSheet("""QComboBox { border: 1px solid #E5E5EA; border-radius: 8px; padding: 6px; min-width: 150px; }
-                                        QComboBox::drop-down { border-left: 1px solid #E5E5EA; }""")
+                                            QComboBox::drop-down { border-left: 1px solid #E5E5EA; }""")
         self._usb_combo.setToolTip("选择要导出到的USB设备")
         self._usb_combo.hide()  # 初始隐藏
         top_layout.addWidget(self._usb_combo)
@@ -735,7 +701,7 @@ class SpeechRecognitionApp(QWidget):
         """处理新建会话按钮点击"""
         # 如果处于录音冷却期，不允许创建新会话
         if self._recording_cooldown:
-            QMessageBox.information(self, "操作限制", "录音开始后5秒内不允许创建新会话")
+            QMessageBox.information(self, "操作限制", f"录音开始后{RECORDING_COOLDOWN / 1000}秒内不允许创建新会话")
             return
             
         new_session = self.session_manager.create_session()
@@ -750,7 +716,7 @@ class SpeechRecognitionApp(QWidget):
         """处理删除会话按钮点击"""
         # 如果处于录音冷却期，不允许删除会话
         if self._recording_cooldown:
-            QMessageBox.information(self, "操作限制", "录音开始后5秒内不允许删除会话")
+            QMessageBox.information(self, "操作限制", f"录音开始后{RECORDING_COOLDOWN / 1000}秒内不允许删除会话")
             return
             
         current_item = self._session_list_widget.currentItem()
@@ -759,7 +725,7 @@ class SpeechRecognitionApp(QWidget):
             return
 
         reply = QMessageBox.question(self, "确认删除", "确定要永久删除这个会话吗？此操作无法撤销。",
-                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         
         if reply == QMessageBox.Yes:
             session_id = current_item.data(Qt.UserRole)
@@ -773,7 +739,7 @@ class SpeechRecognitionApp(QWidget):
         """当列表选择项变化时，加载会话内容"""
         # 如果处于录音冷却期，不允许切换会话
         if self._recording_cooldown:
-            QMessageBox.information(self, "操作限制", "录音开始后5秒内不允许切换会话")
+            QMessageBox.information(self, "操作限制", f"录音开始后{RECORDING_COOLDOWN / 1000}秒内不允许切换会话")
             # 恢复之前的选择
             if hasattr(self, '_last_selected_item') and self._last_selected_item:
                 self._session_list_widget.setCurrentItem(self._last_selected_item)
@@ -898,7 +864,7 @@ class SpeechRecognitionApp(QWidget):
     def _start_recording_cooldown(self) -> None:
         """启动录音冷却期"""
         self._recording_cooldown = True
-        self._cooldown_timer.start(RECORDING_COOLDOWN)  # 2秒后触发超时
+        self._cooldown_timer.start(RECORDING_COOLDOWN)
         self._update_control_buttons_state()
         
     def _end_recording_cooldown(self) -> None:
@@ -911,7 +877,8 @@ class SpeechRecognitionApp(QWidget):
     def _stop_recognition(self) -> None:
         # 如果处于录音冷却期，不允许停止录音
         if self._recording_cooldown:
-            QMessageBox.information(self, "操作限制", "录音开始后5秒内不允许停止录音")
+            # --- FIX: Corrected message to match cooldown time ---
+            QMessageBox.information(self, "操作限制", f"录音开始后{RECORDING_COOLDOWN / 1000}秒内不允许停止录音")
             return
             
         # 防止重复调用停止操作
