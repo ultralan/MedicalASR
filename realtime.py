@@ -102,16 +102,17 @@ class SystemInfo:
             return "未知WiFi"
 
     @staticmethod
+    
     def get_server_info():
         """从server_info.json获取服务器信息"""
         try:
             if os.path.exists("server_info.json"):
                 with open("server_info.json", "r", encoding="utf-8") as f:
                     return json.load(f)
-            return None
+            return {}
         except Exception as e:
             print(f"获取服务器信息失败: {e}")
-            return None
+            return {}
 
 
 # 会话文件管理器
@@ -762,7 +763,7 @@ class SpeechRecognitionApp(QWidget):
         # 服务器信息和WiFi名称更新计时器
         self._server_info_timer = QTimer(self)
         self._server_info_timer.timeout.connect(self._update_server_info)
-        self._server_info_timer.start(1000)  # 每秒更新一次
+        self._server_info_timer.start(10000)  # 每秒更新一次
         
         self._init_ui()
         self._connect_signals()
@@ -817,7 +818,8 @@ class SpeechRecognitionApp(QWidget):
         server_info = SystemInfo.get_server_info()
         # 获取WiFi名称
         wifi_name = SystemInfo.get_wifi_name()
-        
+        if not isinstance(server_info, dict):
+            server_info = {}
         # 更新显示
         if server_info:
             server_text = f"服务器地址: {server_info.get('url')} | WiFi: {wifi_name}"

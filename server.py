@@ -160,16 +160,16 @@ class FileServerHandler(http.server.SimpleHTTPRequestHandler):
             display_path = '/'
         else:
             display_path = '/' + display_path.replace(os.sep, '/')
-        html_content.append(f"<div class='path-display'>当前路径: {html.escape(display_path)}</div>")
+        # html_content.append(f"<div class='path-display'>当前路径: {html.escape(display_path)}</div>")
         
         # 返回上级目录链接
-        if path != BASE_DIRECTORY:
-            parent_dir = os.path.dirname(path)
-            rel_parent = os.path.relpath(parent_dir, BASE_DIRECTORY)
-            href_parent = "" if rel_parent == "." else rel_parent.replace(os.sep, '/')
-            html_content.append(f"<div class='back-link'><a href='/{href_parent}'>← 返回上级目录</a></div>")
+        # if path != BASE_DIRECTORY:
+        #     parent_dir = os.path.dirname(path)
+        #     rel_parent = os.path.relpath(parent_dir, BASE_DIRECTORY)
+        #     href_parent = "" if rel_parent == "." else rel_parent.replace(os.sep, '/')
+        #     html_content.append(f"<div class='back-link'><a href='/{href_parent}'>← 返回上级目录</a></div>")
         
-        html_content.append("<ul class='file-list'>")
+        # html_content.append("<ul class='file-list'>")
         
         for name in file_list:
             fullname = os.path.join(path, name)
@@ -202,7 +202,6 @@ class FileServerHandler(http.server.SimpleHTTPRequestHandler):
                             {icon}
                             <span class='file-name'>{html.escape(displayname)}</span>
                         </a>
-                        <a href='/{href}?download=1' class='download-btn'>下载</a>
                     </li>
                 """)
         
