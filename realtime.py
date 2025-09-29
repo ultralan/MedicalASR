@@ -139,27 +139,6 @@ class DoctorVoiceprintDialog(QDialog):
         title_label.setStyleSheet("font-size: 18px; font-weight: bold; color: #1D1D1F;")
         layout.addWidget(title_label)
         
-        instructions = QTextEdit()
-        instructions.setReadOnly(True)
-        instructions.setMaximumHeight(100)
-        instructions.setStyleSheet("""
-            QTextEdit {
-                background-color: #F2F2F7;
-                border: 1px solid #E5E5EA;
-                border-radius: 8px;
-                padding: 10px;
-                font-size: 13px;
-                color: #3C3C43;
-            }
-        """)
-        instructions.setHtml("""
-        <p><b>使用说明：</b></p>
-        <p>1. 点击"开始录音"按钮开始录制医生声纹</p>
-        <p>2. 请医生朗读一段话（建议15-20秒）</p>
-        <p>3. 录制完成后点击"停止录音"</p>
-        <p>4. 该声纹将用于每个新会话的医患识别</p>
-        """)
-        layout.addWidget(instructions)
         
         # 波形显示区域
         self._waveform_widget = pg.PlotWidget()
@@ -204,11 +183,11 @@ class DoctorVoiceprintDialog(QDialog):
                 background-color: #007AFF;
                 color: white;
                 border: none;
-                border-radius: 22px;
-                padding: 12px 24px;
+                border-radius: 18px;
+                padding: 12px 16px;
                 font-weight: 500;
-                font-size: 14px;
-                min-width: 120px;
+                font-size: 12px;
+                min-width: 30px;
             }
             QPushButton:hover {
                 background-color: #0056CC;
@@ -229,11 +208,11 @@ class DoctorVoiceprintDialog(QDialog):
                 background-color: #34C759;
                 color: white;
                 border: none;
-                border-radius: 22px;
-                padding: 12px 24px;
+                border-radius: 18px;
+                padding: 12px 16px;
                 font-weight: 500;
-                font-size: 14px;
-                min-width: 100px;
+                font-size: 12px;
+                min-width: 30px;
             }
             QPushButton:hover {
                 background-color: #28A745;
@@ -254,11 +233,11 @@ class DoctorVoiceprintDialog(QDialog):
                 background-color: #FF3B30;
                 color: white;
                 border: none;
-                border-radius: 22px;
-                padding: 12px 24px;
+                border-radius: 18px;
+                padding: 12px 16px;
                 font-weight: 500;
-                font-size: 14px;
-                min-width: 100px;
+                font-size: 12px;
+                min-width: 30px;
             }
             QPushButton:hover {
                 background-color: #D70015;
@@ -278,11 +257,11 @@ class DoctorVoiceprintDialog(QDialog):
                 background-color: #8E8E93;
                 color: white;
                 border: none;
-                border-radius: 22px;
-                padding: 12px 24px;
+                border-radius: 18px;
+                padding: 12px 16px;
                 font-weight: 500;
-                font-size: 14px;
-                min-width: 80px;
+                font-size: 12px;
+                min-width: 30px;
             }
             QPushButton:hover {
                 background-color: #6D6D70;
@@ -1269,6 +1248,7 @@ class SpeechRecognitionApp(QWidget):
         self._usb_monitor = USBDeviceMonitor()
         self._usb_devices = []  # 存储当前检测到的USB设备
         self._selected_usb_device = None  # 当前选中的USB设备
+        self.setFocusPolicy(Qt.StrongFocus) # 确保窗口能接收键盘事件
         
         # 本地导出目录设置
         self._local_export_dir = DEFAULT_LOCAL_EXPORT_DIR
@@ -1282,6 +1262,7 @@ class SpeechRecognitionApp(QWidget):
         self._is_recording = False  # 跟踪当前录音状态
         self._is_new_session = False  # 标记当前会话是否为新会话（新会话允许录音，历史会话禁用）
         self._session_operations_enabled = True  # 会话操作是否启用
+        self._is_fullscreen = False
         
         # 用于控制停止按钮和会话操作的计时器和状态
         self._silence_timer = QTimer(self)
@@ -1343,7 +1324,7 @@ class SpeechRecognitionApp(QWidget):
         self.setWindowTitle("门诊诊医患对话数据采集")
         self.setGeometry(100, 100, 1000, 700)
         self.setStyleSheet("QWidget { background-color: #FFFFFF; font-family: '微软雅黑', sans-serif; }")
-        self.setWindowFlags(Qt.FramelessWindowHint)
+        # self.setWindowFlags(Qt.FramelessWindowHint)
         # 主水平布局
         main_layout = QHBoxLayout(self)
         
@@ -1439,6 +1420,35 @@ class SpeechRecognitionApp(QWidget):
         splitter.setSizes([250, 750])
         main_layout.addWidget(splitter)
 
+    def showEvent(self, event):
+      """窗口首次显示时自动进入全屏模式"""
+      if not self._is_fullscreen:  # 仅首次显示时触发
+          self.showFullScreen()  # 核心：进入全屏
+          self._is_fullscreen = True  # 更新全屏状态
+      super().showEvent(event)
+    
+    def keyPressEvent(self, event):
+      """处理键盘事件：ESC 退出全屏，退出后窗口居中并恢复默认大小"""
+      if event.key() == Qt.Key_Escape:
+        if self._is_fullscreen:
+            # 1. 退出全屏，恢复为普通无边框窗口
+            self.showNormal()
+            # 2. 设置默认窗口大小
+            self.resize(1000, 700)
+            # 3. 计算屏幕居中位置
+            screen_center = QApplication.desktop().availableGeometry().center()
+            window_center = self.rect().center()
+            self.move(screen_center - window_center)
+            # 4. 更新全屏状态
+            self._is_fullscreen = False
+            self._update_status("已退出全屏模式")
+        else:
+            self.showFullScreen()
+            self._is_fullscreen = True
+            # pass
+      super().keyPressEvent(event)
+
+    
     def _setup_waveform(self):
         self._waveform_widget.setBackground('#FFFFFF'); self._waveform_widget.setYRange(-1, 1); self._waveform_widget.setFixedHeight(80)
         plot_item = self._waveform_widget.getPlotItem(); plot_item.hideAxis('left'); plot_item.hideAxis('bottom'); plot_item.hideButtons(); plot_item.setMenuEnabled(False)

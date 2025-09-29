@@ -8,3 +8,13 @@ Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland
 文件共享服务线程已关闭。
 文件共享服务器线程已停止
 [2025-09-30 00:43:15] GUI 程序正常退出
+[2025-09-30 01:29:53] 开始启动 GUI 程序...
+[2025-09-30 01:29:54] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+加载会话: session_20250929_182144
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 01:31:18] GUI 程序正常退出
