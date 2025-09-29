@@ -257,9 +257,9 @@ class FileServerHandler(http.server.SimpleHTTPRequestHandler):
         # 检查是否是下载请求
         is_download = 'download' in query_params and query_params['download'][0] == '1'
         
-        # 如果是目录，使用默认处理
-        if os.path.isdir(path):
-            return super().send_head()
+        # # 如果是目录，使用默认处理
+        # if os.path.isdir(path):
+        #     return super().send_head()
         
         # 处理下载请求
         if is_download:
