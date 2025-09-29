@@ -1,0 +1,43 @@
+2025-09-18 16:40:01,225 tencent_speech.log-INFO  start:311 10c47c62-946b-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 16:40:16,756 tencent_speech.log-ERROR  on_message:251 10c47c62-946b-11f0-aff7-2ccf6706b94b server recognition fail 客户端超过15秒未发送音频数据
+2025-09-18 16:40:16,761 tencent_speech.log-ERROR  on_error:275 websocket error Connection to remote host was lost.  voice id 10c47c62-946b-11f0-aff7-2ccf6706b94b
+2025-09-18 16:40:54,294 tencent_speech.log-INFO  start:311 30658a02-946b-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 16:41:09,775 tencent_speech.log-ERROR  on_message:251 30658a02-946b-11f0-aff7-2ccf6706b94b server recognition fail 客户端超过15秒未发送音频数据
+2025-09-18 16:41:09,783 tencent_speech.log-ERROR  on_error:275 websocket error Connection to remote host was lost.  voice id 30658a02-946b-11f0-aff7-2ccf6706b94b
+2025-09-18 16:41:09,786 tencent_speech.log-ERROR  on_error:275 websocket error on_close() takes 1 positional argument but 3 were given  voice id 30658a02-946b-11f0-aff7-2ccf6706b94b
+2025-09-18 16:41:30,970 tencent_speech.log-INFO  start:311 4641df74-946b-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 16:41:46,436 tencent_speech.log-ERROR  on_message:251 4641df74-946b-11f0-aff7-2ccf6706b94b server recognition fail 客户端超过15秒未发送音频数据
+2025-09-18 16:41:46,443 tencent_speech.log-ERROR  on_error:275 websocket error Connection to remote host was lost.  voice id 4641df74-946b-11f0-aff7-2ccf6706b94b
+2025-09-18 16:41:46,447 tencent_speech.log-ERROR  on_error:275 websocket error on_close() takes 1 positional argument but 3 were given  voice id 4641df74-946b-11f0-aff7-2ccf6706b94b
+2025-09-18 17:58:33,193 tencent_speech.log-INFO  start:312 094b8c7c-9476-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 17:58:41,636 tencent_speech.log-INFO  on_message:259 094b8c7c-9476-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 17:58:41,680 tencent_speech.log-INFO  on_close:281 websocket closed  voice id 094b8c7c-9476-11f0-aff7-2ccf6706b94b
+2025-09-18 17:59:09,877 tencent_speech.log-INFO  start:312 1f2e8dbe-9476-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 17:59:24,139 tencent_speech.log-INFO  on_message:259 1f2e8dbe-9476-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 17:59:24,170 tencent_speech.log-INFO  on_close:281 websocket closed  voice id 1f2e8dbe-9476-11f0-aff7-2ccf6706b94b
+2025-09-18 18:04:32,102 tencent_speech.log-INFO  start:312 df3ee054-9476-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 18:04:37,979 tencent_speech.log-INFO  on_message:259 df3ee054-9476-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 18:04:38,043 tencent_speech.log-INFO  on_close:281 websocket closed  voice id df3ee054-9476-11f0-aff7-2ccf6706b94b
+2025-09-18 19:39:41,400 tencent_speech.log-INFO  start:312 2a402a56-9484-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 19:40:29,473 tencent_speech.log-INFO  on_message:259 2a402a56-9484-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 19:40:29,518 tencent_speech.log-INFO  on_close:281 websocket closed  voice id 2a402a56-9484-11f0-aff7-2ccf6706b94b
+2025-09-18 19:41:45,916 tencent_speech.log-INFO  start:312 7477a48c-9484-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 19:46:16,172 tencent_speech.log-INFO  start:312 158d4e76-9485-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 19:48:22,232 tencent_speech.log-INFO  on_message:259 158d4e76-9485-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 19:48:22,273 tencent_speech.log-INFO  on_close:281 websocket closed  voice id 158d4e76-9485-11f0-aff7-2ccf6706b94b
+2025-09-18 19:48:30,682 tencent_speech.log-INFO  start:312 65ba3daa-9485-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 19:55:04,415 tencent_speech.log-INFO  start:312 5068c7c2-9486-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 19:56:17,843 tencent_speech.log-INFO  on_message:259 5068c7c2-9486-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 19:56:17,885 tencent_speech.log-INFO  on_close:281 websocket closed  voice id 5068c7c2-9486-11f0-aff7-2ccf6706b94b
+2025-09-18 22:30:26,630 tencent_speech.log-INFO  start:312 04e20816-949c-11f0-aff7-2ccf6706b94b recognition start
+2025-09-18 22:32:35,067 tencent_speech.log-INFO  on_message:259 04e20816-949c-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-18 22:32:35,098 tencent_speech.log-INFO  on_close:281 websocket closed  voice id 04e20816-949c-11f0-aff7-2ccf6706b94b
+2025-09-22 19:11:49,132 tencent_speech.log-INFO  start:312 ef266ce0-97a4-11f0-aff7-2ccf6706b94b recognition start
+2025-09-22 19:12:01,984 tencent_speech.log-INFO  on_message:259 ef266ce0-97a4-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-22 19:12:01,987 tencent_speech.log-INFO  on_close:281 websocket closed  voice id ef266ce0-97a4-11f0-aff7-2ccf6706b94b
+2025-09-22 19:12:19,351 tencent_speech.log-INFO  start:312 ef266ce0-97a4-11f0-aff7-2ccf6706b94b recognition start
+2025-09-22 19:12:46,955 tencent_speech.log-INFO  on_message:259 ef266ce0-97a4-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-22 19:12:46,957 tencent_speech.log-INFO  on_close:281 websocket closed  voice id ef266ce0-97a4-11f0-aff7-2ccf6706b94b
+2025-09-22 19:13:45,808 tencent_speech.log-INFO  start:312 ef266ce0-97a4-11f0-aff7-2ccf6706b94b recognition start
+2025-09-22 19:14:10,251 tencent_speech.log-INFO  on_message:259 ef266ce0-97a4-11f0-aff7-2ccf6706b94b recognition complete
+2025-09-22 19:14:10,253 tencent_speech.log-INFO  on_close:281 websocket closed  voice id ef266ce0-97a4-11f0-aff7-2ccf6706b94b
