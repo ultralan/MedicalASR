@@ -5,7 +5,7 @@ a = Analysis(
     ['realtime.py'],
     pathex=[],
     binaries=[],
-    datas=[('server.py', '.')],
+    datas=[('server_module.py', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

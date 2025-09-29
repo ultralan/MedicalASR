@@ -1,5 +1,3 @@
-# main_app.py
-
 import sys
 import threading
 import time
@@ -56,18 +54,16 @@ import pyqtgraph as pg
 
 from xfyunsdkspeech.rtasr_client import RtasrClient, RtasrCallback
 from dotenv import load_dotenv
+import subprocess
 
-# --- 方案一：从模块导入服务器线程 ---
 from server_module import ServerThread, PORT as SERVER_PORT
 
-# 加载环境变量
 load_dotenv()
 
-# --- 全局配置 ---
 APP_ID = os.getenv('APP_ID')
 API_KEY = os.getenv('API_KEY')
-SESSIONS_DIR = "sessions"  # 会话保存目录
-DEFAULT_LOCAL_EXPORT_DIR = os.path.expanduser("records")  # 默认本地导出目录
+SESSIONS_DIR = "sessions" 
+DEFAULT_LOCAL_EXPORT_DIR = os.path.expanduser("records")
 
 # 音频参数
 CHUNK_SIZE = 1280
@@ -86,7 +82,6 @@ class SystemInfo:
     def get_wifi_name():
         """获取当前连接的WiFi名称（Ubuntu系统）"""
         try:
-            # 使用nmcli命令获取当前连接的WiFi名称
             result = subprocess.run(
                 ["nmcli", "connection", "show", "--active"],
                 capture_output=True,
@@ -229,7 +224,6 @@ class USBDeviceMonitor(QObject):
         self.running = True
         self.thread = threading.Thread(target=self._monitor_loop, daemon=True)
         self.thread.start()
-        # 立即获取一次设备列表
         self._update_devices()
         
     def stop_monitoring(self):
@@ -249,7 +243,6 @@ class USBDeviceMonitor(QObject):
         try:
             new_devices = []
             new_devices = self._get_linux_usb_devices()
-            # 只在设备列表变化时发送信号
             if new_devices != self.devices:
                 self.devices = new_devices
                 self.devices_updated.emit(new_devices)
@@ -334,19 +327,16 @@ class LocalExportDirDialog(QDialog):
         return self.dir_edit.text()
 
 
-# --- SignalEmitter, AsrListener, AudioRecorder 等类 ---
+
 class SignalEmitter(QObject):
     start_signal = pyqtSignal(dict); begin_signal = pyqtSignal(dict); change_signal = pyqtSignal(str, int)
     end_signal = pyqtSignal(str, int); complete_signal = pyqtSignal(dict); error_signal = pyqtSignal(dict)
     status_signal = pyqtSignal(str); new_message_signal = pyqtSignal(str, int, str)
-    # 新增信号用于线程安全地更新UI
     update_ui_signal = pyqtSignal()
-    # 新增线程状态信号
+    # 线程状态信号
     thread_state_signal = pyqtSignal(bool)
-    # 新增信号用于处理result_type
-    interim_result_signal = pyqtSignal()  # result_type == "1" (中间结果)
-    final_result_signal = pyqtSignal()    # result_type == "0" (最终结果)
-    # 新增服务器信息更新信号
+    interim_result_signal = pyqtSignal()  
+    final_result_signal = pyqtSignal()  
     server_info_updated = pyqtSignal(dict)
 
 class AsrListener(RtasrCallback):
@@ -355,16 +345,15 @@ class AsrListener(RtasrCallback):
         self._current_idx: int = -1; self._current_role: int = 1; self._segment_ended: Dict[int, bool] = {}
     def chunk(self, chunk: str, **kwargs) -> None:
         try:
-            # 修复：检查chunk是否为空或无效
             if not chunk or not isinstance(chunk, str):
                 print("收到空的或无效的识别结果")
                 return
                 
-            # 尝试解析JSON，增加错误处理
+            # 解析JSON
             try:
                 data = json.loads(chunk)
             except json.JSONDecodeError as e:
-                print(f"JSON解析错误: {e}，原始数据: {chunk[:100]}")  # 只显示前100个字符
+                print(f"JSON解析错误: {e}，原始数据: {chunk[:100]}") 
                 return
                 
             if "code" in data and data["code"] != 0: 
@@ -428,12 +417,11 @@ class AudioRecorder:
         self._data_callback: Optional[Callable[[np.ndarray], None]] = None
         self._generator: Optional[Generator] = None
         self._last_send_time: float = 0.0
-        self._lock = threading.RLock()  # 使用可重入锁，允许同一线程多次获取
-        self._stop_event = threading.Event()  # 用于线程间通信的事件
+        self._lock = threading.RLock()  # 可重入锁，允许同一线程多次获取
+        self._stop_event = threading.Event()  # 线程间通信的事件
         self._stream_closed = False  # 跟踪音频流是否已关闭
-        # 新增原子布尔值用于线程间安全通信
         self._stream_valid = False
-        self._stream_closed_event = threading.Event() # 新增事件
+        self._stream_closed_event = threading.Event()
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -448,7 +436,7 @@ class AudioRecorder:
                 # 重置状态变量
                 self._stop_event.clear()
                 self._stream_closed = False
-                self._stream_valid = False  # 初始化为无效
+                self._stream_valid = False  
                 
                 self._client = client
                 self._listener = listener
@@ -750,7 +738,6 @@ class SpeechRecognitionApp(QWidget):
         self._listener: Optional[AsrListener] = None
         self._signals = SignalEmitter()
         
-        # --- 方案一：服务器线程管理 ---
         self._server_thread: Optional[ServerThread] = None
         self._start_server()
         
@@ -832,7 +819,7 @@ class SpeechRecognitionApp(QWidget):
         self.setWindowTitle("门诊诊医患对话数据采集")
         self.setGeometry(100, 100, 1000, 700)
         self.setStyleSheet("QWidget { background-color: #FFFFFF; font-family: '微软雅黑', sans-serif; }")
-
+        self.setWindowFlags(Qt.FramelessWindowHint)
         # 主水平布局
         main_layout = QHBoxLayout(self)
         
