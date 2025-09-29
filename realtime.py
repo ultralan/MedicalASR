@@ -1,9 +1,10 @@
+# main_app.py
+
 import sys
 import threading
 import time
 import json
 import datetime
-import subprocess
 import socket
 import fcntl
 import struct
@@ -56,6 +57,9 @@ import pyqtgraph as pg
 from xfyunsdkspeech.rtasr_client import RtasrClient, RtasrCallback
 from dotenv import load_dotenv
 
+# --- 方案一：从模块导入服务器线程 ---
+from server_module import ServerThread, PORT as SERVER_PORT
+
 # 加载环境变量
 load_dotenv()
 
@@ -102,7 +106,6 @@ class SystemInfo:
             return "未知WiFi"
 
     @staticmethod
-    
     def get_server_info():
         """从server_info.json获取服务器信息"""
         try:
@@ -113,6 +116,19 @@ class SystemInfo:
         except Exception as e:
             print(f"获取服务器信息失败: {e}")
             return {}
+
+    @staticmethod
+    def get_local_ip():
+        """获取本机局域网IP地址"""
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            s.close()
+            return ip
+        except Exception as e:
+            print(f"获取本地IP地址失败: {e}")
+            return "127.0.0.1"
 
 
 # 会话文件管理器
@@ -734,8 +750,8 @@ class SpeechRecognitionApp(QWidget):
         self._listener: Optional[AsrListener] = None
         self._signals = SignalEmitter()
         
-        # 服务器进程管理
-        self._server_process = None
+        # --- 方案一：服务器线程管理 ---
+        self._server_thread: Optional[ServerThread] = None
         self._start_server()
         
         # 新增USB设备监控
@@ -763,7 +779,7 @@ class SpeechRecognitionApp(QWidget):
         # 服务器信息和WiFi名称更新计时器
         self._server_info_timer = QTimer(self)
         self._server_info_timer.timeout.connect(self._update_server_info)
-        self._server_info_timer.start(10000)  # 每秒更新一次
+        self._server_info_timer.start(5000)  # 每5秒更新一次
         
         self._init_ui()
         self._connect_signals()
@@ -777,57 +793,40 @@ class SpeechRecognitionApp(QWidget):
         self._update_server_info()
 
     def _start_server(self):
-        """启动server.py作为子进程"""
+        """方案一修改：启动server.py作为后台线程"""
         try:
             # 确保records目录存在
             os.makedirs(DEFAULT_LOCAL_EXPORT_DIR, exist_ok=True)
             
-            # 启动server.py，共享records目录
-            self._server_process = subprocess.Popen(
-                [sys.executable, "./server.py"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            print("服务器已启动")
+            self._server_thread = ServerThread(port=SERVER_PORT)
+            self._server_thread.start()
+            print("文件共享服务器线程已启动")
         except Exception as e:
-            print(f"启动服务器失败: {e}")
+            print(f"启动服务器线程失败: {e}")
             QMessageBox.warning(self, "服务器错误", f"启动文件共享服务失败: {e}")
 
     def _stop_server(self):
-        """停止server.py子进程"""
-        if self._server_process:
-            try:
-                self._server_process.terminate()
-                # 等待进程结束
-                self._server_process.wait(timeout=5)
-                print("服务器已停止")
-            except Exception as e:
-                print(f"停止服务器失败: {e}")
-                try:
-                    self._server_process.kill()
-                    print("强制终止服务器")
-                except Exception as e:
-                    print(f"强制终止服务器失败: {e}")
-            finally:
-                self._server_process = None
+        """方案一修改：停止server.py的后台线程"""
+        if self._server_thread and self._server_thread.is_alive():
+            self._server_thread.stop()
+            # 等待线程最多2秒钟，确保其正常关闭
+            self._server_thread.join(timeout=2)
+            print("文件共享服务器线程已停止")
+        self._server_thread = None
 
     def _update_server_info(self):
-        """更新服务器信息和WiFi名称显示"""
-        # 获取服务器信息
-        server_info = SystemInfo.get_server_info()
-        # 获取WiFi名称
+        """方案一修改：直接从已知信息更新UI，不再读取JSON文件"""
         wifi_name = SystemInfo.get_wifi_name()
-        if not isinstance(server_info, dict):
-            server_info = {}
-        # 更新显示
-        if server_info:
-            server_text = f"服务器地址: {server_info.get('url')} | WiFi: {wifi_name}"
+        
+        if self._server_thread and self._server_thread.is_alive():
+            local_ip = SystemInfo.get_local_ip()
+            server_url = f"http://{local_ip}:{SERVER_PORT}"
+            server_text = f"文件共享: {server_url} | WiFi: {wifi_name}"
         else:
-            server_text = f"服务器启动中... | WiFi: {wifi_name}"
+            server_text = f"文件共享服务未运行 | WiFi: {wifi_name}"
             
         self._server_info_label.setText(server_text)
-        self._signals.server_info_updated.emit(server_info)
+        self._signals.server_info_updated.emit({"url": server_text}) # 简单发一个信号，如果需要的话
 
     def _init_ui(self) -> None:
         self.setWindowTitle("门诊诊医患对话数据采集")
@@ -892,7 +891,7 @@ class SpeechRecognitionApp(QWidget):
         # 新增：USB设备选择下拉框，放在导出按钮左侧
         self._usb_combo = QComboBox()
         self._usb_combo.setStyleSheet("""QComboBox { border: 1px solid #E5E5EA; border-radius: 8px; padding: 6px; min-width: 150px; }
-                                        QComboBox::drop-down { border-left: 1px solid #E5E5EA; }""")
+                                         QComboBox::drop-down { border-left: 1px solid #E5E5EA; }""")
         self._usb_combo.setToolTip("选择要导出到的USB设备")
         self._usb_combo.hide()  # 初始隐藏
         top_layout.addWidget(self._usb_combo)
@@ -1004,7 +1003,7 @@ class SpeechRecognitionApp(QWidget):
             return
 
         reply = QMessageBox.question(self, "确认删除", "确定要永久删除这个会话吗？此操作无法撤销。",
-                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         
         if reply == QMessageBox.Yes:
             session_id = current_item.data(Qt.UserRole)
@@ -1266,9 +1265,9 @@ class SpeechRecognitionApp(QWidget):
             with open(file_path, 'w', encoding='utf-8') as f:
                 # 导出为清晰的TXT格式
                 f.write("=" * 50 + "\n")
-                f.write(f"         医患对话记录\n")
-                f.write(f"         会话ID: {session_data.get('session_id')}\n")
-                f.write(f"         创建时间: {session_data.get('created_at')}\n")
+                f.write(f"              医患对话记录\n")
+                f.write(f"              会话ID: {session_data.get('session_id')}\n")
+                f.write(f"              创建时间: {session_data.get('created_at')}\n")
                 f.write("=" * 50 + "\n\n")
                 
                 for record in session_data["records"]:
@@ -1290,8 +1289,8 @@ class SpeechRecognitionApp(QWidget):
                         f.write(f"{role_name}：{record['text']}\n\n")
                 
                 f.write("=" * 50 + "\n")
-                f.write(f"         记录结束\n")
-                f.write(f"         导出时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+                f.write(f"              记录结束\n")
+                f.write(f"              导出时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
                 f.write("=" * 50 + "\n")
             
             self._chat_display.add_system_message(f"会话已导出至{location_type}:\n{file_path}")
@@ -1447,7 +1446,7 @@ def main() -> None:
             sys.__excepthook__(exc_type, exc_value, exc_traceback)
             return
             
-            
+        
         print(f"未处理的异常: {exc_type} {exc_value}")
         traceback.print_tb(exc_traceback)
         QMessageBox.critical(None, "程序错误", f"发生未处理的异常:\n{exc_value}")
