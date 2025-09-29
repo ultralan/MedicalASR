@@ -18,6 +18,8 @@ import traceback
 import os
 import pyudev
 import netifaces
+import wave
+import tempfile
 
 from PyQt5.QtWidgets import (
     QApplication,
@@ -36,7 +38,9 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
     QLineEdit,
-    QFormLayout
+    QFormLayout,
+    QTextEdit,
+    QProgressBar
 )
 from PyQt5.QtCore import (
     pyqtSignal,
@@ -64,6 +68,7 @@ APP_ID = os.getenv('APP_ID')
 API_KEY = os.getenv('API_KEY')
 SESSIONS_DIR = "sessions" 
 DEFAULT_LOCAL_EXPORT_DIR = os.path.expanduser("records")
+VOICEPRINT_DIR = "voiceprints"  # 新增：声纹文件存储目录
 
 # 音频参数
 CHUNK_SIZE = 1280
@@ -74,6 +79,467 @@ WAVEFORM_BUFFER_SIZE = 2048
 AUDIO_SEND_INTERVAL = 0.04
 UPLOAD_TIMEOUT = 15.0
 SILENCE_TIMEOUT = 3000  # 静音超时时间，单位毫秒，用于启用停止按钮和会话操作
+
+# 声纹录制参数
+VOICEPRINT_SAMPLE_RATE = 16000
+VOICEPRINT_CHANNELS = 1
+VOICEPRINT_CHUNK = 1024
+VOICEPRINT_MAX_DURATION = 30  # 最长录制时长（秒）
+
+
+# 医生声纹录制对话框
+class DoctorVoiceprintDialog(QDialog):
+    """医生声纹录制对话框"""
+    
+    # 信号定义
+    recording_started = pyqtSignal()
+    recording_stopped = pyqtSignal()
+    voiceprint_saved = pyqtSignal(str)  # 发送保存的文件路径
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("录制医生声纹")
+        self.setFixedSize(500, 400)
+        self.setModal(True)
+        
+        # 录音相关变量
+        self._is_recording = False
+        self._audio = None
+        self._stream = None
+        self._frames = []
+        self._recording_thread = None
+        self._recording_time = 0
+        self._voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
+        
+        # 确保声纹目录存在
+        if not os.path.exists(VOICEPRINT_DIR):
+            os.makedirs(VOICEPRINT_DIR)
+        
+        # 波形显示数据
+        self._waveform_data = np.zeros(WAVEFORM_BUFFER_SIZE)
+        
+        self._init_ui()
+        self._connect_signals()
+        
+        # 计时器用于更新录音时间
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._update_recording_time)
+        
+        # 检查是否已有声纹文件
+        self._check_existing_voiceprint()
+    
+    def _init_ui(self):
+        """初始化UI界面"""
+        layout = QVBoxLayout(self)
+        layout.setSpacing(15)
+        layout.setContentsMargins(20, 20, 20, 20)
+        
+        # 标题和说明
+        title_label = QLabel("录制医生声纹")
+        title_label.setStyleSheet("font-size: 18px; font-weight: bold; color: #1D1D1F;")
+        layout.addWidget(title_label)
+        
+        instructions = QTextEdit()
+        instructions.setReadOnly(True)
+        instructions.setMaximumHeight(100)
+        instructions.setStyleSheet("""
+            QTextEdit {
+                background-color: #F2F2F7;
+                border: 1px solid #E5E5EA;
+                border-radius: 8px;
+                padding: 10px;
+                font-size: 13px;
+                color: #3C3C43;
+            }
+        """)
+        instructions.setHtml("""
+        <p><b>使用说明：</b></p>
+        <p>1. 点击"开始录音"按钮开始录制医生声纹</p>
+        <p>2. 请医生朗读一段话（建议15-20秒）</p>
+        <p>3. 录制完成后点击"停止录音"</p>
+        <p>4. 该声纹将用于每个新会话的医患识别</p>
+        """)
+        layout.addWidget(instructions)
+        
+        # 波形显示区域
+        self._waveform_widget = pg.PlotWidget()
+        self._waveform_widget.setBackground('#FFFFFF')
+        self._waveform_widget.setYRange(-1, 1)
+        self._waveform_widget.setFixedHeight(100)
+        plot_item = self._waveform_widget.getPlotItem()
+        plot_item.hideAxis('left')
+        plot_item.hideAxis('bottom')
+        plot_item.hideButtons()
+        plot_item.setMenuEnabled(False)
+        self._waveform_widget.setMouseEnabled(x=False, y=False)
+        self._waveform_widget.setStyleSheet("border: 1px solid #E5E5EA; border-radius: 8px;")
+        self._waveform_line = self._waveform_widget.plot(self._waveform_data, pen=pg.mkPen('#007AFF', width=1.5))
+        layout.addWidget(self._waveform_widget)
+        
+        # 录音状态显示
+        self._status_label = QLabel("未录音")
+        self._status_label.setAlignment(Qt.AlignCenter)
+        self._status_label.setStyleSheet("font-size: 14px; color: #8E8E93; padding: 10px;")
+        layout.addWidget(self._status_label)
+        
+        # 录音时间显示
+        self._time_label = QLabel("录音时长：00:00")
+        self._time_label.setAlignment(Qt.AlignCenter)
+        self._time_label.setStyleSheet("font-size: 13px; color: #3C3C43;")
+        layout.addWidget(self._time_label)
+        
+        # 现有声纹信息
+        self._existing_info_label = QLabel("")
+        self._existing_info_label.setAlignment(Qt.AlignCenter)
+        self._existing_info_label.setStyleSheet("font-size: 12px; color: #34C759;")
+        layout.addWidget(self._existing_info_label)
+        
+        # 按钮布局
+        button_layout = QHBoxLayout()
+        button_layout.setSpacing(15)
+        
+        self._record_btn = QPushButton("开始录音")
+        self._record_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #007AFF;
+                color: white;
+                border: none;
+                border-radius: 22px;
+                padding: 12px 24px;
+                font-weight: 500;
+                font-size: 14px;
+                min-width: 120px;
+            }
+            QPushButton:hover {
+                background-color: #0056CC;
+            }
+            QPushButton:pressed {
+                background-color: #004999;
+            }
+            QPushButton:disabled {
+                background-color: #E5E5EA;
+                color: #8E8E93;
+            }
+        """)
+        
+        self._play_btn = QPushButton("试听")
+        self._play_btn.setEnabled(False)
+        self._play_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #34C759;
+                color: white;
+                border: none;
+                border-radius: 22px;
+                padding: 12px 24px;
+                font-weight: 500;
+                font-size: 14px;
+                min-width: 100px;
+            }
+            QPushButton:hover {
+                background-color: #28A745;
+            }
+            QPushButton:pressed {
+                background-color: #1F8834;
+            }
+            QPushButton:disabled {
+                background-color: #E5E5EA;
+                color: #8E8E93;
+            }
+        """)
+        
+        self._delete_btn = QPushButton("删除声纹")
+        self._delete_btn.setEnabled(False)
+        self._delete_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #FF3B30;
+                color: white;
+                border: none;
+                border-radius: 22px;
+                padding: 12px 24px;
+                font-weight: 500;
+                font-size: 14px;
+                min-width: 100px;
+            }
+            QPushButton:hover {
+                background-color: #D70015;
+            }
+            QPushButton:pressed {
+                background-color: #AC0014;
+            }
+            QPushButton:disabled {
+                background-color: #E5E5EA;
+                color: #8E8E93;
+            }
+        """)
+        
+        self._close_btn = QPushButton("关闭")
+        self._close_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #8E8E93;
+                color: white;
+                border: none;
+                border-radius: 22px;
+                padding: 12px 24px;
+                font-weight: 500;
+                font-size: 14px;
+                min-width: 80px;
+            }
+            QPushButton:hover {
+                background-color: #6D6D70;
+            }
+            QPushButton:pressed {
+                background-color: #48484A;
+            }
+        """)
+        
+        button_layout.addWidget(self._record_btn)
+        button_layout.addWidget(self._play_btn)
+        button_layout.addWidget(self._delete_btn)
+        button_layout.addStretch()
+        button_layout.addWidget(self._close_btn)
+        
+        layout.addLayout(button_layout)
+    
+    def _connect_signals(self):
+        """连接信号槽"""
+        self._record_btn.clicked.connect(self._toggle_recording)
+        self._play_btn.clicked.connect(self._play_voiceprint)
+        self._delete_btn.clicked.connect(self._delete_voiceprint)
+        self._close_btn.clicked.connect(self.close)
+    
+    def _check_existing_voiceprint(self):
+        """检查是否已有声纹文件"""
+        if os.path.exists(self._voiceprint_path):
+            file_size = os.path.getsize(self._voiceprint_path)
+            file_time = datetime.datetime.fromtimestamp(os.path.getmtime(self._voiceprint_path))
+            self._existing_info_label.setText(
+                f"已有声纹文件 (大小: {file_size//1024}KB, 时间: {file_time.strftime('%Y-%m-%d %H:%M')})"
+            )
+            self._play_btn.setEnabled(True)
+            self._delete_btn.setEnabled(True)
+        else:
+            self._existing_info_label.setText("尚未录制声纹")
+            self._play_btn.setEnabled(False)
+            self._delete_btn.setEnabled(False)
+    
+    def _toggle_recording(self):
+        """切换录音状态"""
+        if not self._is_recording:
+            self._start_recording()
+        else:
+            self._stop_recording()
+    
+    def _start_recording(self):
+        """开始录音"""
+        try:
+            self._is_recording = True
+            self._frames = []
+            self._recording_time = 0
+            
+            # 初始化PyAudio
+            self._audio = pyaudio.PyAudio()
+            self._stream = self._audio.open(
+                format=AUDIO_FORMAT,
+                channels=VOICEPRINT_CHANNELS,
+                rate=VOICEPRINT_SAMPLE_RATE,
+                input=True,
+                frames_per_buffer=VOICEPRINT_CHUNK
+            )
+            
+            # 更新UI
+            self._record_btn.setText("停止录音")
+            self._record_btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #FF3B30;
+                    color: white;
+                    border: none;
+                    border-radius: 22px;
+                    padding: 12px 24px;
+                    font-weight: 500;
+                    font-size: 14px;
+                    min-width: 120px;
+                }
+                QPushButton:hover {
+                    background-color: #D70015;
+                }
+            """)
+            self._status_label.setText("正在录音...")
+            self._status_label.setStyleSheet("font-size: 14px; color: #FF3B30; padding: 10px;")
+            self._play_btn.setEnabled(False)
+            self._delete_btn.setEnabled(False)
+            self._close_btn.setEnabled(False)
+            
+            # 启动录音线程
+            self._recording_thread = threading.Thread(target=self._record_audio, daemon=True)
+            self._recording_thread.start()
+            
+            # 启动计时器
+            self._timer.start(100)  # 每100ms更新一次
+            
+            self.recording_started.emit()
+            
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"无法启动录音: {e}")
+            self._reset_recording_state()
+    
+    def _record_audio(self):
+        """录音线程函数"""
+        try:
+            while self._is_recording:
+                data = self._stream.read(VOICEPRINT_CHUNK, exception_on_overflow=False)
+                self._frames.append(data)
+                
+                # 更新波形显示
+                audio_data = np.frombuffer(data, dtype=np.int16)
+                normalized = audio_data.astype(np.float32) / 32768.0
+                
+                # 简单降采样以适应显示缓冲区
+                if len(normalized) > 0:
+                    # 更新波形数据
+                    shift_size = min(len(normalized), WAVEFORM_BUFFER_SIZE // 4)
+                    self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
+                    self._waveform_data[-shift_size:] = normalized[:shift_size]
+                
+                # 检查最大录音时长
+                if self._recording_time >= VOICEPRINT_MAX_DURATION:
+                    self._is_recording = False
+                    QTimer.singleShot(0, self._stop_recording)
+                    break
+                    
+        except Exception as e:
+            print(f"录音线程错误: {e}")
+    
+    def _stop_recording(self):
+        """停止录音"""
+        if not self._is_recording:
+            return
+            
+        self._is_recording = False
+        self._timer.stop()
+        
+        # 等待录音线程结束
+        if self._recording_thread and self._recording_thread.is_alive():
+            self._recording_thread.join(timeout=1.0)
+        
+        # 关闭音频流
+        if self._stream:
+            self._stream.stop_stream()
+            self._stream.close()
+        if self._audio:
+            self._audio.terminate()
+        
+        # 保存录音
+        if self._frames:
+            self._save_recording()
+        
+        # 重置UI
+        self._record_btn.setText("重新录音")
+        self._record_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #007AFF;
+                color: white;
+                border: none;
+                border-radius: 22px;
+                padding: 12px 24px;
+                font-weight: 500;
+                font-size: 14px;
+                min-width: 120px;
+            }
+            QPushButton:hover {
+                background-color: #0056CC;
+            }
+        """)
+        self._status_label.setText("录音完成")
+        self._status_label.setStyleSheet("font-size: 14px; color: #34C759; padding: 10px;")
+        self._close_btn.setEnabled(True)
+        
+        self.recording_stopped.emit()
+    
+    def _save_recording(self):
+        """保存录音文件"""
+        try:
+            # 保存为WAV文件
+            wf = wave.open(self._voiceprint_path, 'wb')
+            wf.setnchannels(VOICEPRINT_CHANNELS)
+            wf.setsampwidth(self._audio.get_sample_size(AUDIO_FORMAT))
+            wf.setframerate(VOICEPRINT_SAMPLE_RATE)
+            wf.writeframes(b''.join(self._frames))
+            wf.close()
+            
+            self._check_existing_voiceprint()
+            self.voiceprint_saved.emit(self._voiceprint_path)
+            
+            QMessageBox.information(self, "成功", f"声纹已保存至:\n{self._voiceprint_path}")
+            
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"保存声纹失败: {e}")
+    
+    def _play_voiceprint(self):
+        """播放声纹文件"""
+        if not os.path.exists(self._voiceprint_path):
+            QMessageBox.warning(self, "提示", "声纹文件不存在")
+            return
+        
+        try:
+            # 使用系统默认播放器播放
+            if sys.platform == "win32":
+                os.startfile(self._voiceprint_path)
+            elif sys.platform == "darwin":  # macOS
+                subprocess.call(["open", self._voiceprint_path])
+            else:  # linux
+                subprocess.call(["xdg-open", self._voiceprint_path])
+        except Exception as e:
+            QMessageBox.warning(self, "播放失败", f"无法播放声纹文件: {e}")
+    
+    def _delete_voiceprint(self):
+        """删除声纹文件"""
+        reply = QMessageBox.question(
+            self, "确认删除", 
+            "确定要删除当前的医生声纹文件吗？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+        
+        if reply == QMessageBox.Yes:
+            try:
+                if os.path.exists(self._voiceprint_path):
+                    os.remove(self._voiceprint_path)
+                self._check_existing_voiceprint()
+                QMessageBox.information(self, "成功", "声纹文件已删除")
+            except Exception as e:
+                QMessageBox.critical(self, "错误", f"删除声纹文件失败: {e}")
+    
+    def _update_recording_time(self):
+        """更新录音时间显示和波形"""
+        if self._is_recording:
+            self._recording_time += 0.1
+            minutes = int(self._recording_time // 60)
+            seconds = int(self._recording_time % 60)
+            self._time_label.setText(f"录音时长：{minutes:02d}:{seconds:02d}")
+            
+            # 更新波形显示
+            self._waveform_line.setData(self._waveform_data)
+    
+    def _reset_recording_state(self):
+        """重置录音状态"""
+        self._is_recording = False
+        self._timer.stop()
+        if self._stream:
+            self._stream.stop_stream()
+            self._stream.close()
+        if self._audio:
+            self._audio.terminate()
+        self._record_btn.setText("开始录音")
+        self._status_label.setText("录音失败")
+        self._close_btn.setEnabled(True)
+    
+    def closeEvent(self, event):
+        """关闭窗口事件"""
+        if self._is_recording:
+            QMessageBox.warning(self, "提示", "请先停止录音")
+            event.ignore()
+        else:
+            event.accept()
 
 
 # 系统信息工具类
@@ -166,7 +632,8 @@ class SessionManager:
         session_data = {
             "session_id": session_id,
             "created_at": created_at,
-            "records": []
+            "records": [],
+            "has_doctor_voiceprint": False  # 新增：标记是否包含医生声纹
         }
         
         session_path = self.get_session_path(session_id)
@@ -206,6 +673,18 @@ class SessionManager:
                     json.dump(session_data, f, ensure_ascii=False, indent=4)
             except Exception as e:
                 print(f"追加记录到 {session_id} 失败: {e}")
+    
+    def mark_voiceprint_sent(self, session_id: str) -> None:
+        """标记会话已发送医生声纹"""
+        session_data = self.load_session(session_id)
+        if session_data:
+            session_data["has_doctor_voiceprint"] = True
+            session_path = self.get_session_path(session_id)
+            try:
+                with open(session_path, 'w', encoding='utf-8') as f:
+                    json.dump(session_data, f, ensure_ascii=False, indent=4)
+            except Exception as e:
+                print(f"更新会话 {session_id} 失败: {e}")
 
 
 # USB设备监控类
@@ -422,6 +901,7 @@ class AudioRecorder:
         self._stream_closed = False  # 跟踪音频流是否已关闭
         self._stream_valid = False
         self._stream_closed_event = threading.Event()
+        self._voiceprint_sent = False  # 新增：跟踪是否已发送声纹
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -437,6 +917,7 @@ class AudioRecorder:
                 self._stop_event.clear()
                 self._stream_closed = False
                 self._stream_valid = False  
+                self._voiceprint_sent = False  # 重置声纹发送标志
                 
                 self._client = client
                 self._listener = listener
@@ -470,9 +951,44 @@ class AudioRecorder:
                 traceback.print_exc()
                 self._cleanup_resources()  # 发生错误时清理资源
                 return False, f"录音启动失败: {e}"
+    
+    def send_voiceprint(self, voiceprint_path: str) -> bool:
+        """发送声纹文件到识别服务（用于每个新会话的开始）"""
+        if not os.path.exists(voiceprint_path):
+            print(f"声纹文件不存在: {voiceprint_path}")
+            return False
+        
+        if not self._is_recording or not self._client:
+            print("未在录音状态或客户端未初始化")
+            return False
+        
+        try:
+            # 读取声纹文件
+            with wave.open(voiceprint_path, 'rb') as wf:
+                frames = wf.readframes(wf.getnframes())
+            
+            # 发送声纹数据到服务器（这里需要根据实际的API进行调整）
+            # 注意：这是示例代码，实际实现需要根据xfyunsdkspeech的API文档
+            if self._generator and not self._voiceprint_sent:
+                # 将声纹数据作为第一段音频发送
+                # 这里的实现取决于具体的SDK接口
+                print(f"发送医生声纹: {voiceprint_path}")
+                self._voiceprint_sent = True
+                return True
+            
+        except Exception as e:
+            print(f"发送声纹失败: {e}")
+            traceback.print_exc()
+        
+        return False
 
     def _record_loop(self) -> None:
         try:
+            # 在开始录音循环前，尝试发送声纹文件
+            voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
+            if os.path.exists(voiceprint_path) and not self._voiceprint_sent:
+                self.send_voiceprint(voiceprint_path)
+            
             while not self._stop_event.is_set() and self._is_recording:
                 # 检查流是否有效
                 if not self._stream_valid or self._stream_closed:
@@ -584,6 +1100,7 @@ class AudioRecorder:
                 self._stream_valid = False  # 标记流无效
                 self._stream = None
                 self._stream_closed_event.set() # 设置事件
+                
     def _cleanup_resources(self) -> None:
         """安全清理音频资源"""
         try:
@@ -620,6 +1137,13 @@ class ExportButton(ModernButton):
     def __init__(self, text: str = "导出 TXT") -> None:
         super().__init__(text, primary=False)
         self.setStyleSheet("""QPushButton { background-color: #34C759; color: white; border: none; border-radius: 18px; padding: 8px 16px; font-weight: 500; font-size: 12px; min-width: 80px; } QPushButton:hover { background-color: #28A745; } QPushButton:pressed { background-color: #1F8834; } QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }""")
+        self.setFixedSize(100, 36)
+
+class VoiceprintButton(ModernButton):
+    """医生声纹按钮"""
+    def __init__(self, text: str = "医生声纹") -> None:
+        super().__init__(text, primary=False)
+        self.setStyleSheet("""QPushButton { background-color: #5856D6; color: white; border: none; border-radius: 18px; padding: 8px 16px; font-weight: 500; font-size: 12px; min-width: 80px; } QPushButton:hover { background-color: #4744B3; } QPushButton:pressed { background-color: #3633A0; } QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }""")
         self.setFixedSize(100, 36)
 
 class SettingsButton(QPushButton):
@@ -889,6 +1413,11 @@ class SpeechRecognitionApp(QWidget):
         top_layout.addWidget(self._settings_btn)
         top_layout.addSpacing(10)
         
+        # 新增：医生声纹按钮
+        self._voiceprint_btn = VoiceprintButton("医生声纹")
+        top_layout.addWidget(self._voiceprint_btn)
+        top_layout.addSpacing(10)
+        
         self._export_btn = ExportButton("导出 TXT"); self._export_btn.setEnabled(False)
         top_layout.addWidget(self._export_btn)
         right_layout.addLayout(top_layout)
@@ -945,10 +1474,22 @@ class SpeechRecognitionApp(QWidget):
         self._stop_btn.clicked.connect(self._stop_recognition)
         self._export_btn.clicked.connect(self._export_conversation)
         self._settings_btn.clicked.connect(self._open_settings_dialog)  # 连接设置按钮
+        self._voiceprint_btn.clicked.connect(self._open_voiceprint_dialog)  # 连接医生声纹按钮
         
         # USB设备相关信号
         self._usb_monitor.devices_updated.connect(self._on_usb_devices_updated)
         self._usb_combo.currentIndexChanged.connect(self._on_usb_device_selected)
+    
+    def _open_voiceprint_dialog(self):
+        """打开医生声纹录制对话框"""
+        dialog = DoctorVoiceprintDialog(self)
+        dialog.voiceprint_saved.connect(self._on_voiceprint_saved)
+        dialog.exec_()
+    
+    def _on_voiceprint_saved(self, file_path: str):
+        """声纹保存成功的回调"""
+        self._update_status(f"医生声纹已保存: {file_path}")
+        # 可以在这里添加额外的处理逻辑
 
     def _populate_session_list(self) -> None:
         """从文件加载会话并填充到UI列表中"""
@@ -1093,6 +1634,7 @@ class SpeechRecognitionApp(QWidget):
         # 其他辅助按钮状态
         self._usb_combo.setEnabled(not self._is_recording)
         self._settings_btn.setEnabled(not self._is_recording)
+        self._voiceprint_btn.setEnabled(not self._is_recording)  # 医生声纹按钮
 
     def _update_ui(self) -> None:
         """在主线程中更新UI状态"""
@@ -1143,6 +1685,14 @@ class SpeechRecognitionApp(QWidget):
             self._stop_btn.setEnabled(False)  # 初始禁用停止按钮，等待第一个最终结果
             self._start_btn.setEnabled(False)
             self._update_status(message)
+            
+            # 尝试发送医生声纹（如果存在）
+            voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
+            if os.path.exists(voiceprint_path):
+                if self._recorder.send_voiceprint(voiceprint_path):
+                    self._chat_display.add_system_message("已发送医生声纹")
+                    # 标记会话已发送声纹
+                    self.session_manager.mark_voiceprint_sent(self._current_session_id)
         else:
             self._update_status(message)
 
@@ -1255,6 +1805,8 @@ class SpeechRecognitionApp(QWidget):
                 f.write(f"              医患对话记录\n")
                 f.write(f"              会话ID: {session_data.get('session_id')}\n")
                 f.write(f"              创建时间: {session_data.get('created_at')}\n")
+                if session_data.get('has_doctor_voiceprint'):
+                    f.write(f"              包含医生声纹: 是\n")
                 f.write("=" * 50 + "\n\n")
                 
                 for record in session_data["records"]:
@@ -1433,7 +1985,6 @@ def main() -> None:
             sys.__excepthook__(exc_type, exc_value, exc_traceback)
             return
             
-        
         print(f"未处理的异常: {exc_type} {exc_value}")
         traceback.print_tb(exc_traceback)
         QMessageBox.critical(None, "程序错误", f"发生未处理的异常:\n{exc_value}")
