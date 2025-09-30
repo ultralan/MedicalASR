@@ -139,27 +139,6 @@ class DoctorVoiceprintDialog(QDialog):
         title_label.setStyleSheet("font-size: 18px; font-weight: bold; color: #1D1D1F;")
         layout.addWidget(title_label)
         
-        instructions = QTextEdit()
-        instructions.setReadOnly(True)
-        instructions.setMaximumHeight(100)
-        instructions.setStyleSheet("""
-            QTextEdit {
-                background-color: #F2F2F7;
-                border: 1px solid #E5E5EA;
-                border-radius: 8px;
-                padding: 10px;
-                font-size: 13px;
-                color: #3C3C43;
-            }
-        """)
-        instructions.setHtml("""
-        <p><b>使用说明：</b></p>
-        <p>1. 点击"开始录音"按钮开始录制医生声纹</p>
-        <p>2. 请医生朗读一段话（建议15-20秒）</p>
-        <p>3. 录制完成后点击"停止录音"</p>
-        <p>4. 该声纹将用于每个新会话的医患识别</p>
-        """)
-        layout.addWidget(instructions)
         
         # 波形显示区域
         self._waveform_widget = pg.PlotWidget()
@@ -222,30 +201,6 @@ class DoctorVoiceprintDialog(QDialog):
             }
         """)
         
-        self._play_btn = QPushButton("试听")
-        self._play_btn.setEnabled(False)
-        self._play_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #34C759;
-                color: white;
-                border: none;
-                border-radius: 18px;
-                padding: 12px 16px;
-                font-weight: 500;
-                font-size: 12px;
-                min-width: 30px;
-            }
-            QPushButton:hover {
-                background-color: #28A745;
-            }
-            QPushButton:pressed {
-                background-color: #1F8834;
-            }
-            QPushButton:disabled {
-                background-color: #E5E5EA;
-                color: #8E8E93;
-            }
-        """)
         
         self._delete_btn = QPushButton("删除声纹")
         self._delete_btn.setEnabled(False)
@@ -293,7 +248,6 @@ class DoctorVoiceprintDialog(QDialog):
         """)
         
         button_layout.addWidget(self._record_btn)
-        button_layout.addWidget(self._play_btn)
         button_layout.addWidget(self._delete_btn)
         button_layout.addStretch()
         button_layout.addWidget(self._close_btn)
@@ -303,7 +257,6 @@ class DoctorVoiceprintDialog(QDialog):
     def _connect_signals(self):
         """连接信号槽"""
         self._record_btn.clicked.connect(self._toggle_recording)
-        self._play_btn.clicked.connect(self._play_voiceprint)
         self._delete_btn.clicked.connect(self._delete_voiceprint)
         self._close_btn.clicked.connect(self.close)
     
@@ -315,11 +268,9 @@ class DoctorVoiceprintDialog(QDialog):
             self._existing_info_label.setText(
                 f"已有声纹文件 (大小: {file_size//1024}KB, 时间: {file_time.strftime('%Y-%m-%d %H:%M')})"
             )
-            self._play_btn.setEnabled(True)
             self._delete_btn.setEnabled(True)
         else:
             self._existing_info_label.setText("尚未录制声纹")
-            self._play_btn.setEnabled(False)
             self._delete_btn.setEnabled(False)
     
     def _toggle_recording(self):
@@ -365,7 +316,6 @@ class DoctorVoiceprintDialog(QDialog):
             """)
             self._status_label.setText("正在录音...")
             self._status_label.setStyleSheet("font-size: 14px; color: #FF3B30; padding: 10px;")
-            self._play_btn.setEnabled(False)
             self._delete_btn.setEnabled(False)
             self._close_btn.setEnabled(False)
             

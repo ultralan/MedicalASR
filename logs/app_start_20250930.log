@@ -18,3 +18,137 @@ Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland
 文件共享服务线程已关闭。
 文件共享服务器线程已停止
 [2025-09-30 01:31:18] GUI 程序正常退出
+[2025-09-30 02:04:36] 开始启动 GUI 程序...
+[2025-09-30 02:04:36] 正在启动脚本：/home/skvyi/QT/realtime.py
+qt.qpa.xcb: QXcbConnection: XCB error: 148 (Unknown), sequence: 192, resource id: 0, major code: 140 (Unknown), minor code: 20
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.front.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM front
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.rear
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.center_lfe
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.side
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround21
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround21
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround40.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround40
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround41
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround50
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround51
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround71.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround71
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM iec958
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM spdif
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM spdif
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.hdmi
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.hdmi
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.modem
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.modem
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.phoneline
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.phoneline
+ALSA lib pcm_oss.c:397:(_snd_pcm_oss_open) Cannot open device /dev/dsp
+ALSA lib pcm_oss.c:397:(_snd_pcm_oss_open) Cannot open device /dev/dsp
+ALSA lib confmisc.c:160:(snd_config_get_card) Invalid field card
+ALSA lib pcm_usb_stream.c:482:(_snd_pcm_usb_stream_open) Invalid card 'card'
+ALSA lib confmisc.c:160:(snd_config_get_card) Invalid field card
+ALSA lib pcm_usb_stream.c:482:(_snd_pcm_usb_stream_open) Invalid card 'card'
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.front.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM front
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.rear
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.center_lfe
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.side
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround21
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround21
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround40.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround40
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround41
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround50
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround51
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround71.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround71
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM iec958
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM spdif
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM spdif
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.hdmi
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.hdmi
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.modem
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.modem
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.phoneline
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.phoneline
+ALSA lib pcm_oss.c:397:(_snd_pcm_oss_open) Cannot open device /dev/dsp
+ALSA lib pcm_oss.c:397:(_snd_pcm_oss_open) Cannot open device /dev/dsp
+ALSA lib confmisc.c:160:(snd_config_get_card) Invalid field card
+ALSA lib pcm_usb_stream.c:482:(_snd_pcm_usb_stream_open) Invalid card 'card'
+ALSA lib confmisc.c:160:(snd_config_get_card) Invalid field card
+ALSA lib pcm_usb_stream.c:482:(_snd_pcm_usb_stream_open) Invalid card 'card'
+QLayout: Attempting to add QLayout "" to ChatBubble "", which already has a layout
+QLayout: Attempting to add QLayout "" to ChatBubble "", which already has a layout
+QLayout: Attempting to add QLayout "" to ChatBubble "", which already has a layout
+[2025-09-30 13:24:14] 开始启动 GUI 程序...
+[2025-09-30 13:24:14] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+加载会话: session_20250930_131804
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 13:41:11] GUI 程序正常退出
