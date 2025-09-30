@@ -1134,9 +1134,9 @@ class ModernButton(QPushButton):
         if icon: self.setIcon(icon); self.setIconSize(QSize(16, 16))
         style_base = "border: none; border-radius: {0}px; padding: {1}px {2}px; font-weight: 500; font-size: 14px; min-width: {3}px;"
         if primary:
-            self.setStyleSheet(f"QPushButton {{ background-color: #007AFF; color: white; {style_base.format(22, 12, 24, 100)} }} QPushButton:hover {{ background-color: #0056CC; }} QPushButton:pressed {{ background-color: #004999; }} QPushButton:disabled {{ background-color: #E5E5EA; color: #8E8E93; }}")
+            self.setStyleSheet(f"QPushButton {{ background-color: #007AFF; color: white; {style_base.format(22, 12, 24, 80)} }} QPushButton:hover {{ background-color: #0056CC; }} QPushButton:pressed {{ background-color: #004999; }} QPushButton:disabled {{ background-color: #E5E5EA; color: #8E8E93; }}")
         else:
-            self.setStyleSheet(f"QPushButton {{ background-color: #8E8E93; color: white; {style_base.format(22, 12, 24, 100)} }} QPushButton:hover {{ background-color: #6D6D70; }} QPushButton:pressed {{ background-color: #48484A; }} QPushButton:disabled {{ background-color: #E5E5EA; color: #8E8E93; }}")
+            self.setStyleSheet(f"QPushButton {{ background-color: #8E8E93; color: white; {style_base.format(22, 12, 24, 80)} }} QPushButton:hover {{ background-color: #6D6D70; }} QPushButton:pressed {{ background-color: #48484A; }} QPushButton:disabled {{ background-color: #E5E5EA; color: #8E8E93; }}")
 
 class ExportButton(ModernButton):
     def __init__(self, text: str = "导出 TXT") -> None:
@@ -1328,7 +1328,7 @@ class ChatDisplay(QScrollArea):
 
 # --- 主应用窗口 ---
 class SpeechRecognitionApp(QWidget):
-    """主应用窗口，集成会话管理和USB设备检测"""
+    """主应用窗口，修复全屏显示错位问题"""
     def __init__(self) -> None:
         super().__init__()
         # 核心组件
@@ -1341,52 +1341,47 @@ class SpeechRecognitionApp(QWidget):
         self._server_thread: Optional[ServerThread] = None
         self._start_server()
         
-        # 新增USB设备监控
+        # USB设备监控
         self._usb_monitor = USBDeviceMonitor()
-        self._usb_devices = []  # 存储当前检测到的USB设备
-        self._selected_usb_device = None  # 当前选中的USB设备
-        self.setFocusPolicy(Qt.StrongFocus) # 确保窗口能接收键盘事件
+        self._usb_devices = []
+        self._selected_usb_device = None
+        self.setFocusPolicy(Qt.StrongFocus)
         
         # 本地导出目录设置
         self._local_export_dir = DEFAULT_LOCAL_EXPORT_DIR
-        # 确保默认目录存在
         if not os.path.exists(self._local_export_dir):
             os.makedirs(self._local_export_dir)
         
         # 状态变量
         self._current_session_id: Optional[str] = None
-        self._is_processing_stop = False  # 防止重复调用停止操作
-        self._is_recording = False  # 跟踪当前录音状态
-        self._is_new_session = False  # 标记当前会话是否为新会话（新会话允许录音，历史会话禁用）
-        self._session_operations_enabled = True  # 会话操作是否启用
+        self._is_processing_stop = False
+        self._is_recording = False
+        self._is_new_session = False
+        self._session_operations_enabled = True
         self._is_fullscreen = False
         
-        # 用于控制停止按钮和会话操作的计时器和状态
+        # 计时器
         self._silence_timer = QTimer(self)
         self._silence_timer.setSingleShot(True)
-        
-        # 服务器信息和WiFi名称更新计时器
         self._server_info_timer = QTimer(self)
         self._server_info_timer.timeout.connect(self._update_server_info)
-        self._server_info_timer.start(5000)  # 每5秒更新一次
+        self._server_info_timer.start(5000)
         
+        # 初始化UI
         self._init_ui()
         self._connect_signals()
         self._setup_waveform()
         
-        # 启动时加载会话列表和USB监控
+        # 启动时加载数据
         self._populate_session_list()
         self._usb_monitor.start_monitoring()
-        
-        # 初始化服务器信息和WiFi名称
         self._update_server_info()
+        self._update_fullscreen_btn_text()
 
     def _start_server(self):
-        """方案一修改：启动server.py作为后台线程"""
+        """启动文件共享服务器线程"""
         try:
-            # 确保records目录存在
             os.makedirs(DEFAULT_LOCAL_EXPORT_DIR, exist_ok=True)
-            
             self._server_thread = ServerThread(port=SERVER_PORT)
             self._server_thread.start()
             print("文件共享服务器线程已启动")
@@ -1395,60 +1390,91 @@ class SpeechRecognitionApp(QWidget):
             QMessageBox.warning(self, "服务器错误", f"启动文件共享服务失败: {e}")
 
     def _stop_server(self):
-        """方案一修改：停止server.py的后台线程"""
+        """停止文件共享服务器线程"""
         if self._server_thread and self._server_thread.is_alive():
             self._server_thread.stop()
-            # 等待线程最多2秒钟，确保其正常关闭
             self._server_thread.join(timeout=2)
             print("文件共享服务器线程已停止")
         self._server_thread = None
 
     def _update_server_info(self):
-        """方案一修改：直接从已知信息更新UI，不再读取JSON文件"""
+        """更新服务器地址和WiFi信息"""
         wifi_name = SystemInfo.get_wifi_name()
-        
         if self._server_thread and self._server_thread.is_alive():
             local_ip = SystemInfo.get_local_ip()
             server_url = f"http://{local_ip}:{SERVER_PORT}"
-            server_text = f"文件共享: {server_url} | WiFi: {wifi_name}"
+            server_text = f"会话文件共享地址: {server_url} | WiFi: {wifi_name}"
         else:
             server_text = f"文件共享服务未运行 | WiFi: {wifi_name}"
-            
         self._server_info_label.setText(server_text)
-        self._signals.server_info_updated.emit({"url": server_text}) # 简单发一个信号，如果需要的话
+        self._signals.server_info_updated.emit({"url": server_text})
 
     def _init_ui(self) -> None:
+        """初始化UI，优化布局适配性"""
         self.setWindowTitle("门诊诊医患对话数据采集")
         self.setGeometry(100, 100, 1000, 700)
         self.setStyleSheet("QWidget { background-color: #FFFFFF; font-family: '微软雅黑', sans-serif; }")
-        # self.setWindowFlags(Qt.FramelessWindowHint)
-        # 主水平布局
-        main_layout = QHBoxLayout(self)
-        
-        # 使用QSplitter创建可拖动分隔栏
-        splitter = QSplitter(Qt.Horizontal)
 
+        # 主布局使用QVBoxLayout确保垂直方向也能自适应
+        main_layout = QVBoxLayout(self)
+        
+        # 可拖动分隔栏，设置拉伸因子
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setHandleWidth(5)  # 减小分隔条宽度，避免全屏时过于明显
+        
         # --- 左侧栏：会话管理 ---
         left_panel = QWidget()
+        left_panel.setMinimumWidth(300)  # 设置最小宽度，避免全屏时被挤压
+        left_panel.setMaximumWidth(400)  # 设置最大宽度，避免左侧过宽
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(10, 20, 10, 20)
         left_layout.setSpacing(10)
         
-        session_title = QLabel("会话列表")
-        session_title.setStyleSheet("font-size: 16px; font-weight: 600; color: #1D1D1F; padding-bottom: 5px;")
+        # 会话标题+全屏按钮布局
+        session_title_layout = QHBoxLayout()
+        session_title_layout.setContentsMargins(0, 0, 0, 5)
+        session_title_layout.setSpacing(8)
         
+        self.session_title_label = QLabel("会话列表")
+        self.session_title_label.setStyleSheet("font-size: 16px; font-weight: 600; color: #1D1D1F;")
+        session_title_layout.addWidget(self.session_title_label)
+        session_title_layout.addStretch(1)
+        
+        # 全屏/窗口切换按钮
+        self._fullscreen_toggle_btn = ModernButton("全屏", primary=False)
+        self._fullscreen_toggle_btn.setStyleSheet("""
+            QPushButton { 
+                border: 1px solid #E5E5EA; border-radius: 6px; 
+                padding: 4px 8px; font-size: 12px;
+                background-color: #F5F5F7; color: #1D1D1F;
+                min-width: 60px;
+            }
+            QPushButton:hover { background-color: #E5E5EA; }
+            QPushButton:disabled { background-color: #F5F5F7; color: #8E8E93; }
+        """)
+        self._fullscreen_toggle_btn.setToolTip("点击切换全屏/窗口模式")
+        session_title_layout.addWidget(self._fullscreen_toggle_btn)
+        
+        left_layout.addLayout(session_title_layout)
+        
+        # 会话列表 - 使用QScrollArea确保内容过多时可滚动
         self._session_list_widget = QListWidget()
-        self._session_list_widget.setStyleSheet("QListWidget { border: 1px solid #E5E5EA; border-radius: 8px; } QListWidget::item { padding: 8px; } QListWidget::item:selected { background-color: #007AFF; color: white; }")
+        self._session_list_widget.setStyleSheet("""
+            QListWidget { border: 1px solid #E5E5EA; border-radius: 8px; } 
+            QListWidget::item { padding: 8px; } 
+            QListWidget::item:selected { background-color: #007AFF; color: white; }
+        """)
+        left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
         
+        # 会话操作按钮
         session_btn_layout = QHBoxLayout()
         self._new_session_btn = ModernButton("新建会话", primary=True)
         self._delete_session_btn = ModernButton("删除会话", primary=False)
         session_btn_layout.addWidget(self._new_session_btn)
         session_btn_layout.addWidget(self._delete_session_btn)
-
-        left_layout.addWidget(session_title)
-        left_layout.addWidget(self._session_list_widget)
         left_layout.addLayout(session_btn_layout)
+        
+        self.splitter.addWidget(left_panel)
 
         # --- 右侧栏：识别界面 ---
         right_panel = QWidget()
@@ -1456,104 +1482,189 @@ class SpeechRecognitionApp(QWidget):
         right_layout.setContentsMargins(10, 20, 10, 20)
         right_layout.setSpacing(15)
 
-        # 顶部布局 - 添加标题、服务器信息、USB设备选择框和设置按钮
+        # 顶部布局
         title_container = QWidget()
         title_layout = QVBoxLayout(title_container)
         title_layout.setContentsMargins(0, 0, 0, 0)
         title_layout.setSpacing(5)
         
-        # 主标题
         title = QLabel("门诊医患对话数据采集")
         title.setStyleSheet("font-size: 20px; font-weight: 600; color: #1D1D1F;")
         title_layout.addWidget(title)
         
-        # 服务器信息和WiFi名称（小字显示）
         self._server_info_label = QLabel("服务器启动中...")
         self._server_info_label.setStyleSheet("font-size: 12px; color: #666666;")
         title_layout.addWidget(self._server_info_label)
         
-        # 功能按钮布局
         top_layout = QHBoxLayout()
         top_layout.addWidget(title_container)
         top_layout.addStretch(1)
         
-        # 新增：USB设备选择下拉框，放在导出按钮左侧
         self._usb_combo = QComboBox()
-        self._usb_combo.setStyleSheet("""QComboBox { border: 1px solid #E5E5EA; border-radius: 8px; padding: 6px; min-width: 150px; }
-                                         QComboBox::drop-down { border-left: 1px solid #E5E5EA; }""")
+        self._usb_combo.setStyleSheet("""
+            QComboBox { border: 1px solid #E5E5EA; border-radius: 8px; padding: 6px; min-width: 150px; }
+            QComboBox::drop-down { border-left: 1px solid #E5E5EA; }
+        """)
         self._usb_combo.setToolTip("选择要导出到的USB设备")
-        self._usb_combo.hide()  # 初始隐藏
+        self._usb_combo.hide()
         top_layout.addWidget(self._usb_combo)
         top_layout.addSpacing(10)
         
-        # 新增：设置按钮
         self._settings_btn = SettingsButton()
         top_layout.addWidget(self._settings_btn)
         top_layout.addSpacing(10)
         
-        # 新增：医生声纹按钮
         self._voiceprint_btn = VoiceprintButton("医生声纹")
         top_layout.addWidget(self._voiceprint_btn)
         top_layout.addSpacing(10)
         
-        self._export_btn = ExportButton("导出 TXT"); self._export_btn.setEnabled(False)
+        self._export_btn = ExportButton("导出 TXT")
+        self._export_btn.setEnabled(False)
         top_layout.addWidget(self._export_btn)
+        
         right_layout.addLayout(top_layout)
         
-        self._waveform_widget = pg.PlotWidget(); right_layout.addWidget(self._waveform_widget)
-        self._chat_display = ChatDisplay(); right_layout.addWidget(self._chat_display)
-        self._status_label = QLabel("请从左侧选择或新建一个会话"); self._status_label.setAlignment(Qt.AlignCenter)
-        self._status_label.setStyleSheet("color: #8E8E93; font-size: 12px;"); right_layout.addWidget(self._status_label)
+        # 波形图 - 设置固定比例高度
+        self._waveform_widget = pg.PlotWidget()
+        self._waveform_widget.setMinimumHeight(60)
+        self._waveform_widget.setMaximumHeight(120)  # 相对较小的最大高度，避免全屏时过高
+        right_layout.addWidget(self._waveform_widget)
         
-        btn_layout = QHBoxLayout(); btn_layout.addStretch(1)
-        self._start_btn = ModernButton("开始录音", primary=True); self._start_btn.setEnabled(False)
-        self._stop_btn = ModernButton("停止录音", primary=False); self._stop_btn.setEnabled(False)
-        btn_layout.addWidget(self._start_btn); btn_layout.addSpacing(15); btn_layout.addWidget(self._stop_btn)
-        btn_layout.addStretch(1); right_layout.addLayout(btn_layout)
+        # 聊天显示 - 占最大比例空间
+        self._chat_display = ChatDisplay()
+        right_layout.addWidget(self._chat_display, 1)  # 添加拉伸因子，确保占满空间
         
-        # --- 组合UI ---
-        splitter.addWidget(left_panel)
-        splitter.addWidget(right_panel)
-        splitter.setSizes([250, 750])
-        main_layout.addWidget(splitter)
+        self._status_label = QLabel("请从左侧选择或新建一个会话")
+        self._status_label.setAlignment(Qt.AlignCenter)
+        self._status_label.setStyleSheet("color: #8E8E93; font-size: 12px;")
+        right_layout.addWidget(self._status_label)
+        
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch(1)
+        self._start_btn = ModernButton("开始录音", primary=True)
+        self._start_btn.setEnabled(False)
+        self._stop_btn = ModernButton("停止录音", primary=False)
+        self._stop_btn.setEnabled(False)
+        btn_layout.addWidget(self._start_btn)
+        btn_layout.addSpacing(15)
+        btn_layout.addWidget(self._stop_btn)
+        btn_layout.addStretch(1)
+        right_layout.addLayout(btn_layout)
+        
+        self.splitter.addWidget(right_panel)
+        # 设置初始分割比例，使用相对值而非绝对值
+        self.splitter.setSizes([1, 3])  # 左侧:右侧 = 1:3 的比例
+        
+        # 添加分隔器到主布局，并设置拉伸因子
+        main_layout.addWidget(self.splitter, 1)
 
-    def showEvent(self, event):
-      """窗口首次显示时自动进入全屏模式"""
-      if not self._is_fullscreen:  # 仅首次显示时触发
-          self.showFullScreen()  # 核心：进入全屏
-          self._is_fullscreen = True  # 更新全屏状态
-      super().showEvent(event)
-    
-    def keyPressEvent(self, event):
-      """处理键盘事件：ESC 退出全屏，退出后窗口居中并恢复默认大小"""
-      if event.key() == Qt.Key_Escape:
+    def _update_fullscreen_btn_text(self):
+        """更新全屏按钮文本"""
         if self._is_fullscreen:
-            # 1. 退出全屏，恢复为普通无边框窗口
-            self.showNormal()
-            # 2. 设置默认窗口大小
-            self.resize(1000, 700)
-            # 3. 计算屏幕居中位置
-            screen_center = QApplication.desktop().availableGeometry().center()
-            window_center = self.rect().center()
-            self.move(screen_center - window_center)
-            # 4. 更新全屏状态
-            self._is_fullscreen = False
-            self._update_status("已退出全屏模式")
+            self._fullscreen_toggle_btn.setText("窗口模式")
+            self._fullscreen_toggle_btn.setToolTip("点击恢复为1000x700窗口模式")
         else:
+            self._fullscreen_toggle_btn.setText("全屏模式")
+            self._fullscreen_toggle_btn.setToolTip("点击切换为全屏模式")
+
+    def _toggle_fullscreen_mode(self):
+        """全屏/窗口切换逻辑，修复布局问题"""
+        if self._is_recording:
+            QMessageBox.information(self, "操作限制", "录音中无法切换全屏/窗口模式")
+            return
+        
+        # 保存当前分割器比例，切换后恢复相同比例
+        current_sizes = self.splitter.sizes()
+        total = sum(current_sizes)
+        left_ratio = current_sizes[0] / total if total > 0 else 0.25
+        
+        if self._is_fullscreen:
+            # 切换到窗口模式
+            self.showNormal()
+            self.resize(1000, 700)
+            # 居中窗口
+            screen_geo = QApplication.desktop().availableGeometry()
+            window_geo = self.frameGeometry()
+            window_geo.moveCenter(screen_geo.center())
+            self.move(window_geo.topLeft())
+            self._is_fullscreen = False
+            self._update_status("已切换为窗口模式（1000x700）")
+        else:
+            # 切换到全屏模式
             self.showFullScreen()
             self._is_fullscreen = True
-            # pass
-      super().keyPressEvent(event)
+            self._update_status("已切换为全屏模式（ESC键可退出）")
+        
+        # 强制更新布局
+        self._update_fullscreen_btn_text()
+        QTimer.singleShot(10, lambda: self._restore_splitter_ratio(left_ratio))  # 延迟恢复比例
+        self.updateGeometry()  # 强制更新窗口布局
+
+    def _restore_splitter_ratio(self, left_ratio):
+        """恢复分割器的比例，而不是固定大小"""
+        if self.isFullScreen():
+            total_width = self.width()
+            left_width = int(total_width * left_ratio)
+            right_width = total_width - left_width
+            self.splitter.setSizes([left_width, right_width])
+
+    def _adjust_splitter_ratio(self):
+        """根据窗口大小调整分割器比例"""
+        if self._is_fullscreen:
+            total_width = self.width()
+            # 保持左侧约25%，右侧约75%的比例
+            left_width = int(total_width * 0.25)
+            right_width = total_width - left_width
+            self.splitter.setSizes([left_width, right_width])
+
+    def showEvent(self, event):
+        """窗口显示时初始化布局"""
+        if not self._is_fullscreen:
+            self.showFullScreen()
+            self._is_fullscreen = True
+            # 确保首次显示时布局正确
+            QTimer.singleShot(100, self._adjust_splitter_ratio)  # 延迟调整，确保窗口已完全显示
+            self._update_fullscreen_btn_text()
+        super().showEvent(event)
+
+    def resizeEvent(self, event):
+        """窗口大小变化时调整布局"""
+        super().resizeEvent(event)
+        # 仅在窗口大小变化且是全屏状态时调整
+        if self._is_fullscreen:
+            self._adjust_splitter_ratio()
+        # 强制子组件更新布局
+        self.updateGeometry()
+
+    def keyPressEvent(self, event):
+        """ESC键退出全屏"""
+        if event.key() == Qt.Key_Escape:
+            if self._is_fullscreen:
+                self._toggle_fullscreen_mode()
+        super().keyPressEvent(event)
 
     def _setup_waveform(self):
-        self._waveform_widget.setBackground('#FFFFFF'); self._waveform_widget.setYRange(-1, 1); self._waveform_widget.setFixedHeight(80)
-        plot_item = self._waveform_widget.getPlotItem(); plot_item.hideAxis('left'); plot_item.hideAxis('bottom'); plot_item.hideButtons(); plot_item.setMenuEnabled(False)
-        self._waveform_widget.setMouseEnabled(x=False, y=False); self._waveform_widget.setStyleSheet("border: 1px solid #E5E5EA; border-radius: 8px;")
+        """初始化波形图，确保自适应大小"""
+        self._waveform_widget.setBackground('#FFFFFF')
+        self._waveform_widget.setYRange(-1, 1)
+        self._waveform_widget.setMouseEnabled(x=False, y=False)
+        self._waveform_widget.setStyleSheet("border: 1px solid #E5E5EA; border-radius: 8px;")
+        
+        plot_item = self._waveform_widget.getPlotItem()
+        plot_item.hideAxis('left')
+        plot_item.hideAxis('bottom')
+        plot_item.hideButtons()
+        plot_item.setMenuEnabled(False)
+        
         self._waveform_data = np.zeros(WAVEFORM_BUFFER_SIZE)
-        self._waveform_line = self._waveform_widget.plot(self._waveform_data, pen=pg.mkPen('#007AFF', width=1.5))
+        self._waveform_line = self._waveform_widget.plot(
+            self._waveform_data, 
+            pen=pg.mkPen('#007AFF', width=1.5)
+        )
         self._recorder.set_waveform_callback(self._update_waveform)
 
     def _connect_signals(self) -> None:
+        """连接所有信号"""
         # 核心识别信号
         self._signals.start_signal.connect(self._on_recognition_start)
         self._signals.end_signal.connect(self._on_sentence_end)
@@ -1562,15 +1673,15 @@ class SpeechRecognitionApp(QWidget):
         self._signals.error_signal.connect(self._on_recognition_error)
         self._signals.status_signal.connect(self._update_status)
         self._signals.new_message_signal.connect(self._add_conversation_record)
-        self._signals.update_ui_signal.connect(self._update_ui)  # 连接UI更新信号
+        self._signals.update_ui_signal.connect(self._update_ui)
         self._signals.thread_state_signal.connect(self._on_thread_state_change)
         
-        # 信号连接：处理result_type相关逻辑
+        # result_type相关信号
         self._signals.interim_result_signal.connect(self._on_interim_result)
         self._signals.final_result_signal.connect(self._on_final_result)
         self._silence_timer.timeout.connect(self._enable_controls_after_silence)
         
-        # 会话管理UI信号
+        # 会话管理信号
         self._new_session_btn.clicked.connect(self._create_new_session)
         self._delete_session_btn.clicked.connect(self._delete_selected_session)
         self._session_list_widget.currentItemChanged.connect(self._on_session_selection_changed)
@@ -1579,26 +1690,26 @@ class SpeechRecognitionApp(QWidget):
         self._start_btn.clicked.connect(self._start_recognition)
         self._stop_btn.clicked.connect(self._stop_recognition)
         self._export_btn.clicked.connect(self._export_conversation)
-        self._settings_btn.clicked.connect(self._open_settings_dialog)  # 连接设置按钮
-        self._voiceprint_btn.clicked.connect(self._open_voiceprint_dialog)  # 连接医生声纹按钮
+        self._settings_btn.clicked.connect(self._open_settings_dialog)
+        self._voiceprint_btn.clicked.connect(self._open_voiceprint_dialog)
+        self._fullscreen_toggle_btn.clicked.connect(self._toggle_fullscreen_mode)
         
         # USB设备相关信号
         self._usb_monitor.devices_updated.connect(self._on_usb_devices_updated)
         self._usb_combo.currentIndexChanged.connect(self._on_usb_device_selected)
-    
+
     def _open_voiceprint_dialog(self):
         """打开医生声纹录制对话框"""
         dialog = DoctorVoiceprintDialog(self)
         dialog.voiceprint_saved.connect(self._on_voiceprint_saved)
         dialog.exec_()
-    
+
     def _on_voiceprint_saved(self, file_path: str):
-        """声纹保存成功的回调"""
+        """声纹保存成功回调"""
         self._update_status(f"医生声纹已保存: {file_path}")
-        # 可以在这里添加额外的处理逻辑
 
     def _populate_session_list(self) -> None:
-        """从文件加载会话并填充到UI列表中"""
+        """加载会话列表到UI"""
         self._session_list_widget.blockSignals(True)
         self._session_list_widget.clear()
         sessions = self.session_manager.list_sessions()
@@ -1609,35 +1720,37 @@ class SpeechRecognitionApp(QWidget):
         self._session_list_widget.blockSignals(False)
 
     def _create_new_session(self) -> None:
-        """处理新建会话按钮点击：新建会话标记为_is_new_session=True"""
-        # 检查会话操作是否被允许
+        """新建会话"""
         if not self._session_operations_enabled:
             QMessageBox.information(self, "操作限制", "正在录音中，请等待静音后再创建新会话")
             return
-            
+        
         new_session = self.session_manager.create_session()
         self._populate_session_list()
         for i in range(self._session_list_widget.count()):
             item = self._session_list_widget.item(i)
             if item.data(Qt.UserRole) == new_session['session_id']:
                 self._session_list_widget.setCurrentItem(item)
-                self._is_new_session = True  # 新建会话允许录音
+                self._is_new_session = True
                 break
-    
+
     def _delete_selected_session(self) -> None:
-        """处理删除会话按钮点击"""
-        # 检查会话操作是否被允许
+        """删除选中会话"""
         if not self._session_operations_enabled:
             QMessageBox.information(self, "操作限制", "正在录音中，请等待静音后再删除会话")
             return
-            
+        
         current_item = self._session_list_widget.currentItem()
         if not current_item:
             QMessageBox.warning(self, "提示", "请先选择一个要删除的会话。")
             return
 
-        reply = QMessageBox.question(self, "确认删除", "确定要永久删除这个会话吗？此操作无法撤销。",
-                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        reply = QMessageBox.question(
+            self, "确认删除", 
+            "确定要永久删除这个会话吗？此操作无法撤销。",
+            QMessageBox.Yes | QMessageBox.No, 
+            QMessageBox.No
+        )
         
         if reply == QMessageBox.Yes:
             session_id = current_item.data(Qt.UserRole)
@@ -1645,67 +1758,57 @@ class SpeechRecognitionApp(QWidget):
             self._populate_session_list()
             self._chat_display.clear()
             self._current_session_id = None
-            self._is_new_session = False  # 清除会话标记
+            self._is_new_session = False
             self._update_control_buttons_state()
 
     def _on_session_selection_changed(self, current_item: QListWidgetItem) -> None:
-        """当列表选择项变化时，加载会话内容：区分新会话/历史会话"""
-        # 检查会话操作是否被允许
+        """切换选中会话"""
         if not self._session_operations_enabled:
-            # 恢复之前的选择
             if hasattr(self, '_last_selected_item') and self._last_selected_item:
                 self._session_list_widget.setCurrentItem(self._last_selected_item)
             return
-            
-        # 保存当前选择，用于操作被禁止时恢复
-        self._last_selected_item = current_item
         
+        self._last_selected_item = current_item
         if self._is_recording:
             self._stop_recognition()
 
         if not current_item:
             self._current_session_id = None
-            self._is_new_session = False  # 无会话时标记为非新会话
+            self._is_new_session = False
             self._chat_display.clear()
             self._update_control_buttons_state()
             return
-            
+        
         session_id = current_item.data(Qt.UserRole)
         self._current_session_id = session_id
-        
-        # 加载会话并判断是否为新会话（创建时间<30秒视为新会话）
-        print(f"加载会话: {session_id}")
         session_data = self.session_manager.load_session(session_id)
-        self._is_new_session = False  # 默认标记为历史会话
+        self._is_new_session = False
+        
         if session_data:
             try:
                 created_time = datetime.datetime.strptime(session_data["created_at"], "%Y-%m-%d %H:%M:%S")
-                # 30秒内创建的会话视为新会话，允许录音
                 if (datetime.datetime.now() - created_time).total_seconds() < 30:
                     self._is_new_session = True
             except:
                 pass
         
-        # 加载历史会话内容：处理旧的"说话人"格式
         self._chat_display.clear()
         if session_data and "records" in session_data:
             for record in session_data["records"]:
                 role_text = record.get("role", "系统")
                 role_id = 0
-                # 处理旧格式（"说话人1"→role_id=1，"说话人2"→role_id=2等）
                 if "说话人" in role_text:
                     try:
                         role_id = int(role_text.replace("说话人", ""))
                     except:
-                        role_id = 2  # 解析失败默认视为患者
-                # 处理新格式（"医生"→1，"患者"→2）
+                        role_id = 2
                 elif role_text == "医生":
                     role_id = 1
                 elif role_text == "患者":
                     role_id = 2
                 
                 if "===" in record.get("text", ""):
-                     self._chat_display.add_system_message(f"[{record.get('timestamp')}] {record.get('text')}")
+                    self._chat_display.add_system_message(f"[{record.get('timestamp')}] {record.get('text')}")
                 else:
                     self._chat_display.add_message(record.get("text", ""), role_id)
         
@@ -1713,44 +1816,40 @@ class SpeechRecognitionApp(QWidget):
         self._status_label.setText(f"已加载会话: {session_id}")
 
     def _update_control_buttons_state(self) -> None:
-        """根据当前状态更新按钮的可用性"""
-        # 确保在主线程中更新UI
+        """更新所有按钮启用状态"""
         if QThread.currentThread() != self.thread():
             self._signals.update_ui_signal.emit()
             return
-            
+        
         is_session_selected = self._current_session_id is not None
 
-        # 会话操作相关按钮状态由_session_operations_enabled控制
+        # 会话操作按钮
         self._new_session_btn.setEnabled(self._session_operations_enabled and not self._is_recording)
         self._delete_session_btn.setEnabled(self._session_operations_enabled and is_session_selected and not self._is_recording)
         self._session_list_widget.setEnabled(self._session_operations_enabled)
         
-        # 录音相关按钮状态
+        # 录音按钮
         allow_recording = is_session_selected and self._is_new_session and not self._is_processing_stop
         self._start_btn.setEnabled(allow_recording and not self._is_recording)
         self._stop_btn.setEnabled(self._is_recording and not self._is_processing_stop and self._session_operations_enabled)
         
-        # 导出按钮：有会话+未录音时启用
-        self._export_btn.setEnabled(
-            is_session_selected and 
-            not self._is_recording
-        )
-        
-        # 其他辅助按钮状态
+        # 辅助按钮
+        self._export_btn.setEnabled(is_session_selected and not self._is_recording)
         self._usb_combo.setEnabled(not self._is_recording)
         self._settings_btn.setEnabled(not self._is_recording)
-        self._voiceprint_btn.setEnabled(not self._is_recording)  # 医生声纹按钮
+        self._voiceprint_btn.setEnabled(not self._is_recording)
+        self._fullscreen_toggle_btn.setEnabled(not self._is_recording)
 
     def _update_ui(self) -> None:
-        """在主线程中更新UI状态"""
+        """主线程更新UI"""
         self._update_control_buttons_state()
 
     def _on_thread_state_change(self, is_running: bool) -> None:
-        """处理线程状态变化"""
+        """线程状态变化回调"""
         self._update_control_buttons_state()
 
     def _initialize_session(self) -> bool:
+        """初始化识别会话"""
         try:
             if not APP_ID or not API_KEY:
                 raise ValueError(".env 文件中 APP_ID 或 API_KEY 未配置")
@@ -1772,112 +1871,96 @@ class SpeechRecognitionApp(QWidget):
             return False
 
     def _start_recognition(self) -> None:
-        # 仅新会话允许启动录音
+        """开始录音识别"""
         if not self._is_new_session:
             self._update_status("错误：仅新建会话允许录音操作")
             return
-            
+        
         if not self._current_session_id:
             self._update_status("错误：没有选中的会话")
             return
-            
+        
         if not self._initialize_session():
             return
         
         success, message = self._recorder.start(self._client, self._listener)
         if success:
-            self._is_recording = True  # 更新录音状态
-            self._session_operations_enabled = False  # 初始禁用会话操作
-            self._stop_btn.setEnabled(False)  # 初始禁用停止按钮，等待第一个最终结果
+            self._is_recording = True
+            self._session_operations_enabled = False
+            self._stop_btn.setEnabled(False)
             self._start_btn.setEnabled(False)
             self._update_status(message)
             
-            # 检查是否包含声纹
             if "(含医生声纹)" in message:
                 self._chat_display.add_system_message("已加载医生声纹")
-                # 标记会话已发送声纹
                 self.session_manager.mark_voiceprint_sent(self._current_session_id)
         else:
             self._update_status(message)
 
     def _stop_recognition(self) -> None:
-        # 仅新会话允许停止录音
+        """停止录音识别"""
         if not self._is_new_session:
             self._update_status("错误：仅新建会话允许录音操作")
             return
-            
-        # 防止重复调用停止操作
+        
         if self._is_processing_stop:
             return
-            
-        self._is_processing_stop = True
-        self._stop_btn.setEnabled(False)  # 立即禁用停止按钮
-        self._start_btn.setEnabled(False)  # 防止在停止过程中再次开始
         
-        # 使用QTimer在主线程中延迟处理，避免UI阻塞
+        self._is_processing_stop = True
+        self._stop_btn.setEnabled(False)
+        self._start_btn.setEnabled(False)
         QTimer.singleShot(0, self._perform_stop)
 
     def _perform_stop(self) -> None:
-        """实际执行停止操作的方法：停止后将会话标记为历史会话"""
+        """实际执行停止操作"""
         try:
-            # 停止录音
             self._recorder.stop()
-            
-            # 重置当前的临时气泡
             self._chat_display.complete_temp_message("", self._chat_display._current_role_id)
-            
-            # 重置客户端和监听器
             self._client = None
             self._listener = None
             
-            # 停止录音后，会话转为历史会话，禁用后续录音
             self._is_new_session = False
-            self._session_operations_enabled = True  # 恢复会话操作
+            self._session_operations_enabled = True
             self._signals.status_signal.emit("已停止录音，当前会话转为历史会话（不可再次录音）")
             
         except Exception as e:
             print(f"停止录音错误: {e}")
             self._signals.status_signal.emit(f"停止录音时出错: {e}")
         finally:
-            # 恢复状态并更新UI
-            self._is_recording = False  # 确保录音状态被重置
+            self._is_recording = False
             self._is_processing_stop = False
-            self._silence_timer.stop()  # 停止计时器
-            self._signals.update_ui_signal.emit()  # 触发UI更新
+            self._silence_timer.stop()
+            self._signals.update_ui_signal.emit()
 
     def _add_conversation_record(self, text: str, role_id: int, timestamp: str) -> None:
-        """将记录实时保存到JSON文件：角色名称替换为医生/患者"""
+        """保存对话记录"""
         if not self._current_session_id:
             return
 
-        # 角色名称替换：role_id=1→医生，其余→患者
         role_name = "系统" if role_id == 0 else ("医生" if role_id == 1 else "患者")
-        
         record = {
             "timestamp": timestamp,
             "role": role_name,
             "text": text
         }
-        
         self.session_manager.add_record_to_session(self._current_session_id, record)
         print(f"记录已保存到 {self._current_session_id}: {timestamp} | {role_name} | {text}")
 
     def _export_conversation(self) -> None:
-        """导出当前选中的会话为TXT文件：优先USB设备，否则使用本地目录"""
+        """导出会话为TXT"""
         if not self._current_session_id:
-            QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。"); return
+            QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。")
+            return
         
-        # 确定导出目标路径
+        # 确定导出路径
         if self._selected_usb_device:
-            # 有选中的USB设备，导出到USB
             target_dir = self._selected_usb_device["path"]
             location_type = "USB设备"
         else:
-            # 没有USB设备或未选中，导出到本地目录
             target_dir = self._local_export_dir
             location_type = "本地目录"
         
-        # 确保目标目录存在
+        # 确保目录存在
         if not os.path.exists(target_dir):
             try:
                 os.makedirs(target_dir)
@@ -1887,24 +1970,25 @@ class SpeechRecognitionApp(QWidget):
 
         session_data = self.session_manager.load_session(self._current_session_id)
         if not session_data or not session_data.get("records"):
-            QMessageBox.information(self, "提示", "当前会话没有记录可导出。"); return
+            QMessageBox.information(self, "提示", "当前会话没有记录可导出。")
+            return
 
         default_filename = f"{self._current_session_id}.txt"
         file_path = os.path.join(target_dir, default_filename)
         
-        # 检查文件是否已存在
+        # 覆盖确认
         if os.path.exists(file_path):
             reply = QMessageBox.question(
                 self, "文件已存在", 
                 f"文件 {default_filename} 已存在，是否覆盖？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+                QMessageBox.Yes | QMessageBox.No, 
+                QMessageBox.No
             )
             if reply != QMessageBox.Yes:
                 return
 
         try:
             with open(file_path, 'w', encoding='utf-8') as f:
-                # 导出为清晰的TXT格式
                 f.write("=" * 50 + "\n")
                 f.write(f"              医患对话记录\n")
                 f.write(f"              会话ID: {session_data.get('session_id')}\n")
@@ -1914,7 +1998,6 @@ class SpeechRecognitionApp(QWidget):
                 f.write("=" * 50 + "\n\n")
                 
                 for record in session_data["records"]:
-                    # 确保导出时显示医生/患者（兼容新旧格式）
                     role_name = record.get("role", "系统")
                     if "说话人" in role_name:
                         try:
@@ -1923,11 +2006,9 @@ class SpeechRecognitionApp(QWidget):
                         except:
                             role_name = "患者"
                     
-                    # 系统消息特殊处理
                     if "===" in record.get("text", ""):
                         f.write(f"【系统】{record['text']}\n\n")
                     else:
-                        # 对话内容格式：[时间] 角色：内容
                         f.write(f"[{record['timestamp']}]\n")
                         f.write(f"{role_name}：{record['text']}\n\n")
                 
@@ -1941,12 +2022,11 @@ class SpeechRecognitionApp(QWidget):
             self._chat_display.add_system_message(f"导出失败: {e}")
 
     def _open_settings_dialog(self):
-        """打开设置本地导出目录的对话框"""
+        """打开本地导出目录设置对话框"""
         dialog = LocalExportDirDialog(self._local_export_dir, self)
         if dialog.exec_():
             new_dir = dialog.get_selected_dir()
             if new_dir and new_dir != self._local_export_dir:
-                # 验证目录是否有效
                 if os.path.isdir(new_dir) or os.path.exists(new_dir):
                     self._local_export_dir = new_dir
                     self._update_status(f"本地导出目录已设置为: {new_dir}")
@@ -1960,82 +2040,64 @@ class SpeechRecognitionApp(QWidget):
 
     # --- USB设备相关方法 ---
     def _on_usb_devices_updated(self, devices: list):
-        """USB设备列表更新时调用"""
         self._usb_devices = devices
-        
-        # 在主线程中更新UI
         if QThread.currentThread() != self.thread():
             QTimer.singleShot(0, lambda: self._update_usb_combo(devices))
         else:
             self._update_usb_combo(devices)
     
     def _update_usb_combo(self, devices: list):
-        """更新USB设备选择下拉框"""
         current_index = self._usb_combo.currentIndex()
         current_device_id = None
-        
-        # 保存当前选中的设备ID
         if current_index >= 0 and len(self._usb_devices) > 0:
             current_device_id = self._usb_combo.itemData(current_index)
         
-        # 更新下拉框内容
         self._usb_combo.clear()
-        
         if not devices:
-            # 没有USB设备
             self._usb_combo.hide()
             self._selected_usb_device = None
         else:
-            # 有USB设备，显示下拉框
             self._usb_combo.show()
             for i, device in enumerate(devices):
                 self._usb_combo.addItem(device["name"], i)
-            
-            # 尝试恢复之前的选择
             if current_device_id is not None and 0 <= current_device_id < len(devices):
                 self._usb_combo.setCurrentIndex(current_device_id)
                 self._selected_usb_device = devices[current_device_id]
             else:
-                # 默认选择第一个设备
                 self._usb_combo.setCurrentIndex(0)
                 self._selected_usb_device = devices[0]
         
-        # 更新导出按钮状态
         self._update_control_buttons_state()
     
     def _on_usb_device_selected(self, index: int):
-        """选择USB设备时调用"""
         if 0 <= index < len(self._usb_devices):
             self._selected_usb_device = self._usb_devices[index]
             self._update_control_buttons_state()
         else:
             self._selected_usb_device = None
 
-    # --- 处理result_type相关逻辑 ---
+    # --- result_type相关逻辑 ---
     def _on_interim_result(self):
-        """收到中间结果(result_type == "1")时禁用停止按钮和会话操作并停止计时器"""
         if self._is_recording:
             self._stop_btn.setEnabled(False)
-            self._session_operations_enabled = False  # 禁用会话操作
+            self._session_operations_enabled = False
             self._silence_timer.stop()
             self._update_status("正在识别中...")
             self._update_control_buttons_state()
 
     def _on_final_result(self):
-        """收到最终结果(result_type == "0")时启动静音超时计时器"""
         if self._is_recording:
-            self._silence_timer.start(SILENCE_TIMEOUT)  # 静音超时后触发
+            self._silence_timer.start(SILENCE_TIMEOUT)
             self._update_status("等待说话间隙...")
 
     def _enable_controls_after_silence(self):
-        """静音超时后，启用停止按钮和会话操作"""
         if self._is_recording and not self._is_processing_stop:
             self._stop_btn.setEnabled(True)
-            self._session_operations_enabled = True  # 启用会话操作
+            self._session_operations_enabled = True
             self._update_status("可以停止录音或操作会话")
             self._update_control_buttons_state()
 
-    # --- 其他信号处理方法 (UI更新) ---
+    # --- 其他UI更新方法 ---
     def _on_recognition_start(self, _: dict) -> None:
         self._chat_display.add_system_message("开始识别...")
 
@@ -2045,17 +2107,16 @@ class SpeechRecognitionApp(QWidget):
     def _on_sentence_end(self, text: str, role_id: int) -> None:
         self._chat_display.complete_temp_message(text, role_id)
     
-    def _on_recognition_complete(self, _: dict) -> None: 
-        """当识别完成后，停止录音，将会话标记为历史会话"""
+    def _on_recognition_complete(self, _: dict) -> None:
         self._chat_display.add_system_message("识别完成")
-        self._is_new_session = False  # 识别完成后转为历史会话
-        self._session_operations_enabled = True  # 恢复会话操作
+        self._is_new_session = False
+        self._session_operations_enabled = True
         self._stop_recognition()
         
     def _on_recognition_error(self, response: dict) -> None:
         self._chat_display.add_system_message(f"识别失败: {response.get('message', '未知错误')}")
-        self._is_new_session = False  # 识别失败后转为历史会话
-        self._session_operations_enabled = True  # 恢复会话操作
+        self._is_new_session = False
+        self._session_operations_enabled = True
         self._stop_recognition()
         
     def _update_status(self, message: str) -> None:
@@ -2064,22 +2125,18 @@ class SpeechRecognitionApp(QWidget):
     def _update_waveform(self, data: np.ndarray) -> None:
         self._waveform_line.setData(data)
     
-    def closeEvent(self, event) -> None: 
+    def closeEvent(self, event) -> None:
+        """窗口关闭时清理资源"""
         if self._is_processing_stop:
             event.ignore()
             return
             
         if self._is_recording:
             self._stop_recognition()
-            # 等待停止操作完成
             time.sleep(0.5)
         
-        # 停止USB监控
         self._usb_monitor.stop_monitoring()
-        
-        # 停止服务器
         self._stop_server()
-            
         event.accept()
 
 def main() -> None:
