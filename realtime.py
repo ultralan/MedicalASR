@@ -139,6 +139,27 @@ class DoctorVoiceprintDialog(QDialog):
         title_label.setStyleSheet("font-size: 18px; font-weight: bold; color: #1D1D1F;")
         layout.addWidget(title_label)
         
+        instructions = QTextEdit()
+        instructions.setReadOnly(True)
+        instructions.setMaximumHeight(100)
+        instructions.setStyleSheet("""
+            QTextEdit {
+                background-color: #F2F2F7;
+                border: 1px solid #E5E5EA;
+                border-radius: 8px;
+                padding: 10px;
+                font-size: 13px;
+                color: #3C3C43;
+            }
+        """)
+        instructions.setHtml("""
+        <p><b>使用说明：</b></p>
+        <p>1. 点击"开始录音"按钮开始录制医生声纹</p>
+        <p>2. 请医生朗读一段话（建议15-20秒）</p>
+        <p>3. 录制完成后点击"停止录音"</p>
+        <p>4. 该声纹将用于每个新会话的医患识别</p>
+        """)
+        layout.addWidget(instructions)
         
         # 波形显示区域
         self._waveform_widget = pg.PlotWidget()
@@ -881,6 +902,7 @@ class AudioRecorder:
         self._stream_valid = False
         self._stream_closed_event = threading.Event()
         self._voiceprint_sent = False  # 新增：跟踪是否已发送声纹
+        self._voiceprint_stream = None  # 声纹流
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -903,14 +925,25 @@ class AudioRecorder:
                 self._is_recording = True
                 self._last_send_time = time.time()
                 
+                # 创建声纹增强的音频流
                 self._pyaudio = pyaudio.PyAudio()
-                self._stream = self._pyaudio.open(
-                    format=AUDIO_FORMAT,
-                    channels=CHANNELS,
-                    rate=SAMPLE_RATE,
-                    input=True,
-                    frames_per_buffer=CHUNK_SIZE
-                )
+                
+                # 检查是否存在声纹文件
+                voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
+                if os.path.exists(voiceprint_path):
+                    # 创建组合流，先发送声纹再发送实时音频
+                    self._voiceprint_stream = VoiceprintStream(voiceprint_path, self._pyaudio, 
+                                                               AUDIO_FORMAT, CHANNELS, SAMPLE_RATE, CHUNK_SIZE)
+                    self._stream = self._voiceprint_stream
+                else:
+                    # 如果没有声纹，使用普通音频流
+                    self._stream = self._pyaudio.open(
+                        format=AUDIO_FORMAT,
+                        channels=CHANNELS,
+                        rate=SAMPLE_RATE,
+                        input=True,
+                        frames_per_buffer=CHUNK_SIZE
+                    )
                 
                 # 标记流为有效
                 self._stream_valid = True
@@ -924,50 +957,19 @@ class AudioRecorder:
                 
                 device_info = self._pyaudio.get_default_input_device_info()
                 device_name = device_info.get('name', '未知设备')
-                return True, f"录音开始 - 设备: {device_name}"
+                
+                if self._voiceprint_stream:
+                    return True, f"录音开始 - 设备: {device_name} (含医生声纹)"
+                else:
+                    return True, f"录音开始 - 设备: {device_name}"
                 
             except Exception as e:
                 traceback.print_exc()
                 self._cleanup_resources()  # 发生错误时清理资源
                 return False, f"录音启动失败: {e}"
-    
-    def send_voiceprint(self, voiceprint_path: str) -> bool:
-        """发送声纹文件到识别服务（用于每个新会话的开始）"""
-        if not os.path.exists(voiceprint_path):
-            print(f"声纹文件不存在: {voiceprint_path}")
-            return False
-        
-        if not self._is_recording or not self._client:
-            print("未在录音状态或客户端未初始化")
-            return False
-        
-        try:
-            # 读取声纹文件
-            with wave.open(voiceprint_path, 'rb') as wf:
-                frames = wf.readframes(wf.getnframes())
-            
-            # 发送声纹数据到服务器（这里需要根据实际的API进行调整）
-            # 注意：这是示例代码，实际实现需要根据xfyunsdkspeech的API文档
-            if self._generator and not self._voiceprint_sent:
-                # 将声纹数据作为第一段音频发送
-                # 这里的实现取决于具体的SDK接口
-                print(f"发送医生声纹: {voiceprint_path}")
-                self._voiceprint_sent = True
-                return True
-            
-        except Exception as e:
-            print(f"发送声纹失败: {e}")
-            traceback.print_exc()
-        
-        return False
 
     def _record_loop(self) -> None:
         try:
-            # 在开始录音循环前，尝试发送声纹文件
-            voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
-            if os.path.exists(voiceprint_path) and not self._voiceprint_sent:
-                self.send_voiceprint(voiceprint_path)
-            
             while not self._stop_event.is_set() and self._is_recording:
                 # 检查流是否有效
                 if not self._stream_valid or self._stream_closed:
@@ -980,15 +982,18 @@ class AudioRecorder:
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
-                    audio_data = np.frombuffer(data, dtype=np.int16)
-                    normalized = audio_data.astype(np.float32) / 32768.0
                     
-                    shift_size = len(normalized)
-                    self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
-                    self._waveform_data[-shift_size:] = normalized
-                    
-                    if self._data_callback:
-                        self._data_callback(self._waveform_data.copy())
+                    # 只有实时音频才更新波形
+                    if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
+                        audio_data = np.frombuffer(data, dtype=np.int16)
+                        normalized = audio_data.astype(np.float32) / 32768.0
+                        
+                        shift_size = len(normalized)
+                        self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
+                        self._waveform_data[-shift_size:] = normalized
+                        
+                        if self._data_callback:
+                            self._data_callback(self._waveform_data.copy())
                         
                     # 检查是否需要停止
                     if self._stop_event.wait(AUDIO_SEND_INTERVAL):
@@ -1078,6 +1083,7 @@ class AudioRecorder:
                 self._stream_closed = True  # 标记流已关闭
                 self._stream_valid = False  # 标记流无效
                 self._stream = None
+                self._voiceprint_stream = None
                 self._stream_closed_event.set() # 设置事件
                 
     def _cleanup_resources(self) -> None:
@@ -1099,6 +1105,76 @@ class AudioRecorder:
                 self._pyaudio = None
         except Exception as e:
             print(f"清理资源错误: {e}")
+
+
+# 声纹增强流类
+class VoiceprintStream:
+    """组合声纹和实时音频的流"""
+    def __init__(self, voiceprint_path, pyaudio_instance, format, channels, rate, chunk_size):
+        self.voiceprint_path = voiceprint_path
+        self.pyaudio_instance = pyaudio_instance
+        self.format = format
+        self.channels = channels
+        self.rate = rate
+        self.chunk_size = chunk_size
+        
+        # 读取声纹数据
+        self.voiceprint_data = self._load_voiceprint()
+        self.voiceprint_index = 0
+        self.voiceprint_sent = False
+        
+        # 创建实时音频流
+        self.realtime_stream = pyaudio_instance.open(
+            format=format,
+            channels=channels,
+            rate=rate,
+            input=True,
+            frames_per_buffer=chunk_size
+        )
+        
+    def _load_voiceprint(self):
+        """加载声纹文件"""
+        try:
+            with wave.open(self.voiceprint_path, 'rb') as wf:
+                frames = wf.readframes(wf.getnframes())
+                return frames
+        except Exception as e:
+            print(f"加载声纹失败: {e}")
+            return b''
+    
+    def read(self, chunk_size, exception_on_overflow=True):
+        """读取音频数据，先发送声纹，再发送实时音频"""
+        if not self.voiceprint_sent and self.voiceprint_data:
+            # 发送声纹数据
+            if self.voiceprint_index < len(self.voiceprint_data):
+                end_index = min(self.voiceprint_index + chunk_size * 2, len(self.voiceprint_data))
+                chunk = self.voiceprint_data[self.voiceprint_index:end_index]
+                self.voiceprint_index = end_index
+                
+                # 补齐数据长度
+                if len(chunk) < chunk_size * 2:
+                    chunk += b'\x00' * (chunk_size * 2 - len(chunk))
+                
+                return chunk
+            else:
+                self.voiceprint_sent = True
+                print("声纹发送完成，开始实时音频")
+        
+        # 发送实时音频
+        return self.realtime_stream.read(chunk_size, exception_on_overflow)
+    
+    def is_realtime(self):
+        """判断当前是否在发送实时音频"""
+        return self.voiceprint_sent
+    
+    def is_stopped(self):
+        return self.realtime_stream.is_stopped()
+    
+    def stop_stream(self):
+        self.realtime_stream.stop_stream()
+    
+    def close(self):
+        self.realtime_stream.close()
 
 
 # --- UI 组件类 ---
@@ -1136,13 +1212,23 @@ class SettingsButton(QPushButton):
 
 class ChatBubble(QFrame):
     def __init__(self, text: str, role_id: int, is_temporary: bool = False) -> None:
-        super().__init__(); self._text = text; self._role_id = role_id; self._is_temporary = is_temporary; self._setup_ui()
+        super().__init__()
+        self._text = text
+        self._role_id = role_id
+        self._is_temporary = is_temporary
+        self._setup_ui()
     
     def _setup_ui(self) -> None:
-        layout = QHBoxLayout(self); layout.setContentsMargins(10, 5, 10, 5)
+        # 清除之前的布局
+        if self.layout():
+            QWidget().setLayout(self.layout())
+        
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 5, 10, 5)
         
         # 角色名称替换：role_id=1→医生，其余→患者
-        role_name = "医生" if self._role_id == 1 else "患者"
+        role_name = "医生" if self._role_id == 1 else ("患者" if self._role_id >= 2 else "系统")
+        
         # 医生气泡靠右，患者气泡靠左
         if self._role_id == 1: 
             layout.addStretch(1)
@@ -1152,79 +1238,140 @@ class ChatBubble(QFrame):
         bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
         bubble.setFont(QFont("微软雅黑", 11))
         
-        # 气泡样式（保持原配色，仅替换角色名称）
-        if self._role_id == 1:  # 医生（原说话人1）
-            bubble.setStyleSheet(f"background-color: {'#C7C7CC' if self._is_temporary else '#007AFF'}; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
-        elif self._role_id >= 2:  # 患者（原说话人2及以上）
-            bubble.setStyleSheet(f"background-color: {'#C7CCCA' if self._is_temporary else '#34C759'}; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
-        else:  # 系统消息
+        # 设置气泡样式 - 修复颜色显示问题
+        if self._role_id == 1:  # 医生（原说话人1）- 蓝色
+            if self._is_temporary:
+                bubble.setStyleSheet("background-color: #C7C7CC; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
+            else:
+                bubble.setStyleSheet("background-color: #007AFF; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
+        elif self._role_id >= 2:  # 患者（原说话人2及以上）- 绿色
+            if self._is_temporary:
+                bubble.setStyleSheet("background-color: #C7CCCA; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
+            else:
+                bubble.setStyleSheet("background-color: #34C759; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
+        else:  # 系统消息 - 灰色
             bubble.setStyleSheet("background-color: #F2F2F7; color: #8E8E93; border-radius: 18px; padding: 10px 14px; margin: 2px;")
         
+        self.bubble_label = bubble  # 保存引用以便更新
         layout.addWidget(bubble)
+        
         if self._role_id != 1: 
             layout.addStretch(1)
     
     def update_text(self, text: str):
+        """更新气泡文本"""
         self._text = text
-        if bubble := self.findChild(QLabel):
-            role_name = "医生" if self._role_id == 1 else "患者"
-            bubble.setText(f"（{role_name}）{text}")
+        if hasattr(self, 'bubble_label'):
+            role_name = "医生" if self._role_id == 1 else ("患者" if self._role_id >= 2 else "系统")
+            self.bubble_label.setText(f"（{role_name}）{text}")
     
     def set_complete(self):
-        if self._is_temporary: 
+        """将临时气泡转换为永久气泡"""
+        if self._is_temporary:
             self._is_temporary = False
-            self._setup_ui()
+            # 直接更新样式而不是重建UI
+            if hasattr(self, 'bubble_label'):
+                if self._role_id == 1:  # 医生 - 蓝色
+                    self.bubble_label.setStyleSheet("background-color: #007AFF; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
+                elif self._role_id >= 2:  # 患者 - 绿色  
+                    self.bubble_label.setStyleSheet("background-color: #34C759; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
 
 class ChatDisplay(QScrollArea):
     def __init__(self) -> None:
-        super().__init__(); self._current_temp_bubble: Optional[ChatBubble] = None; self._current_role_id: int = 1; self._setup_ui()
+        super().__init__()
+        self._current_temp_bubble: Optional[ChatBubble] = None
+        self._current_role_id: int = 1
+        self._setup_ui()
     
     def _setup_ui(self) -> None:
-        self.setWidgetResizable(True); self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self._container = QWidget(); self._layout = QVBoxLayout(self._container); self._layout.setSpacing(5); self._layout.setContentsMargins(10, 10, 10, 10)
-        self._layout.addStretch(1); self.setWidget(self._container)
-        self.setStyleSheet("""QScrollArea { background-color: white; border: 1px solid #E5E5EA; border-radius: 10px; } QScrollBar:vertical { background-color: #F2F2F7; width: 8px; border-radius: 4px; } QScrollBar::handle:vertical { background-color: #C7C7CC; border-radius: 4px; min-height: 20px; } QScrollBar::handle:vertical:hover { background-color: #AEAEB2; }""")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        
+        self._container = QWidget()
+        self._layout = QVBoxLayout(self._container)
+        self._layout.setSpacing(5)
+        self._layout.setContentsMargins(10, 10, 10, 10)
+        self._layout.addStretch(1)
+        self.setWidget(self._container)
+        
+        self.setStyleSheet("""
+            QScrollArea { 
+                background-color: white; 
+                border: 1px solid #E5E5EA; 
+                border-radius: 10px; 
+            } 
+            QScrollBar:vertical { 
+                background-color: #F2F2F7; 
+                width: 8px; 
+                border-radius: 4px; 
+            } 
+            QScrollBar::handle:vertical { 
+                background-color: #C7C7CC; 
+                border-radius: 4px; 
+                min-height: 20px; 
+            } 
+            QScrollBar::handle:vertical:hover { 
+                background-color: #AEAEB2; 
+            }
+        """)
     
     def clear(self) -> None:
-        if self._current_temp_bubble: self._current_temp_bubble.deleteLater(); self._current_temp_bubble = None
+        if self._current_temp_bubble:
+            self._current_temp_bubble.deleteLater()
+            self._current_temp_bubble = None
         while self._layout.count() > 1:
             if item := self._layout.takeAt(0):
-                if widget := item.widget(): widget.deleteLater()
+                if widget := item.widget():
+                    widget.deleteLater()
     
     def add_message(self, text: str, role_id: int, is_temp: bool = False) -> None:
-        if text.strip(): 
+        if text.strip():
             bubble = ChatBubble(text.strip(), role_id, is_temporary=is_temp)
             self._layout.insertWidget(self._layout.count() - 1, bubble)
             self._auto_scroll()
     
     def update_temp_message(self, text: str, role_id: int):
-        if not text.strip(): return
-        if self._current_temp_bubble is not None and self._current_role_id != role_id: 
-            self.complete_temp_message(self._current_temp_bubble._text)
+        """更新临时消息"""
+        if not text.strip():
+            return
+            
+        # 如果角色改变，完成当前临时消息
+        if self._current_temp_bubble is not None and self._current_role_id != role_id:
+            self.complete_temp_message(self._current_temp_bubble._text, self._current_role_id)
+        
+        # 创建或更新临时气泡
         if self._current_temp_bubble is None or self._current_role_id != role_id:
             self._current_role_id = role_id
             self._current_temp_bubble = ChatBubble(text.strip(), role_id, True)
             self._layout.insertWidget(self._layout.count() - 1, self._current_temp_bubble)
-        else: 
+        else:
             self._current_temp_bubble.update_text(text.strip())
+        
         self._auto_scroll()
     
-    def complete_temp_message(self, final_text: str):
+    def complete_temp_message(self, final_text: str, role_id: int = None):
+        """完成临时消息，转换为永久消息"""
         if self._current_temp_bubble is not None:
             if final_text.strip():
-                if final_text[-1] not in '。，,.;；？！': final_text += '。'
+                # 确保句末标点
+                if final_text[-1] not in '。，,.;；？！':
+                    final_text += '。'
                 self._current_temp_bubble.update_text(final_text)
                 self._current_temp_bubble.set_complete()
-            else: 
+            else:
                 self._current_temp_bubble.deleteLater()
             self._current_temp_bubble = None
             self._auto_scroll()
     
     def add_system_message(self, text: str):
-        label = QLabel(text); label.setAlignment(Qt.AlignCenter); label.setStyleSheet("color: #8E8E93; font-size: 12px; padding: 5px; background: transparent;")
-        self._layout.insertWidget(self._layout.count() - 1, label); self._auto_scroll()
+        label = QLabel(text)
+        label.setAlignment(Qt.AlignCenter)
+        label.setStyleSheet("color: #8E8E93; font-size: 12px; padding: 5px; background: transparent;")
+        self._layout.insertWidget(self._layout.count() - 1, label)
+        self._auto_scroll()
     
-    def _auto_scroll(self): 
+    def _auto_scroll(self):
         QApplication.processEvents()
         self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
 
@@ -1448,7 +1595,6 @@ class SpeechRecognitionApp(QWidget):
             # pass
       super().keyPressEvent(event)
 
-    
     def _setup_waveform(self):
         self._waveform_widget.setBackground('#FFFFFF'); self._waveform_widget.setYRange(-1, 1); self._waveform_widget.setFixedHeight(80)
         plot_item = self._waveform_widget.getPlotItem(); plot_item.hideAxis('left'); plot_item.hideAxis('bottom'); plot_item.hideButtons(); plot_item.setMenuEnabled(False)
@@ -1696,13 +1842,11 @@ class SpeechRecognitionApp(QWidget):
             self._start_btn.setEnabled(False)
             self._update_status(message)
             
-            # 尝试发送医生声纹（如果存在）
-            voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
-            if os.path.exists(voiceprint_path):
-                if self._recorder.send_voiceprint(voiceprint_path):
-                    self._chat_display.add_system_message("已发送医生声纹")
-                    # 标记会话已发送声纹
-                    self.session_manager.mark_voiceprint_sent(self._current_session_id)
+            # 检查是否包含声纹
+            if "(含医生声纹)" in message:
+                self._chat_display.add_system_message("已加载医生声纹")
+                # 标记会话已发送声纹
+                self.session_manager.mark_voiceprint_sent(self._current_session_id)
         else:
             self._update_status(message)
 
@@ -1730,7 +1874,7 @@ class SpeechRecognitionApp(QWidget):
             self._recorder.stop()
             
             # 重置当前的临时气泡
-            self._chat_display.complete_temp_message("")
+            self._chat_display.complete_temp_message("", self._chat_display._current_role_id)
             
             # 重置客户端和监听器
             self._client = None
@@ -1949,7 +2093,7 @@ class SpeechRecognitionApp(QWidget):
         self._chat_display.update_temp_message(text, role_id)
 
     def _on_sentence_end(self, text: str, role_id: int) -> None:
-        self._chat_display.complete_temp_message(text)
+        self._chat_display.complete_temp_message(text, role_id)
     
     def _on_recognition_complete(self, _: dict) -> None: 
         """当识别完成后，停止录音，将会话标记为历史会话"""
