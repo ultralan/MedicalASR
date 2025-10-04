@@ -1593,7 +1593,7 @@ class SpeechRecognitionApp(QWidget):
             # 切换到全屏模式
             self.showFullScreen()
             self._is_fullscreen = True
-            self._update_status("已切换为全屏模式（ESC键可退出）")
+            self._update_status("已切换为全屏模式")
         
         # 强制更新布局
         self._update_fullscreen_btn_text()

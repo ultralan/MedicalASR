@@ -467,3 +467,678 @@ Traceback (most recent call last):
 xfyunsdkcore.errors.RtasrError: RtasrError: Failed to stream audio: RtasrClient response timeout after 30 seconds. (Error Code: -1)
 python3: src/hostapi/alsa/pa_linux_alsa.c:3940: PaAlsaStream_WaitForFrames: 断言 "self->capture.ready" 失败。
 [2025-09-30 16:44:15] GUI 程序异常退出，退出码：134
+[2025-09-30 17:00:15] 开始启动 GUI 程序...
+[2025-09-30 17:00:15] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+[2025-09-30 17:44:46] 开始启动 GUI 程序...
+[2025-09-30 17:44:46] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.front.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM front
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.rear
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.center_lfe
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.side
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround21
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround21
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround40.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround40
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround41
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround50
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround51.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround51
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.surround71.0:CARD=0'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM surround71
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM iec958
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM spdif
+ALSA lib confmisc.c:1369:(snd_func_refer) Unable to find definition 'cards.0.pcm.iec958.0:CARD=0,AES0=4,AES1=130,AES2=0,AES3=2'
+ALSA lib conf.c:5178:(_snd_config_evaluate) function snd_func_refer returned error: 没有那个文件或目录
+ALSA lib conf.c:5701:(snd_config_expand) Evaluate error: 没有那个文件或目录
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM spdif
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.hdmi
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.hdmi
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.modem
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.modem
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.phoneline
+ALSA lib pcm.c:2664:(snd_pcm_open_noupdate) Unknown PCM cards.pcm.phoneline
+ALSA lib pcm_oss.c:397:(_snd_pcm_oss_open) Cannot open device /dev/dsp
+ALSA lib pcm_oss.c:397:(_snd_pcm_oss_open) Cannot open device /dev/dsp
+ALSA lib confmisc.c:160:(snd_config_get_card) Invalid field card
+ALSA lib pcm_usb_stream.c:482:(_snd_pcm_usb_stream_open) Invalid card 'card'
+ALSA lib confmisc.c:160:(snd_config_get_card) Invalid field card
+ALSA lib pcm_usb_stream.c:482:(_snd_pcm_usb_stream_open) Invalid card 'card'
+2025-09-30 17:45:09 CST - XfyunPythonSDK - ERROR - [/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkspeech/rtasr_client.py:125] - WebSocket error: [Errno -3] 域名解析出现暂时性错误
+2025-09-30 17:45:09 CST - XfyunPythonSDK - ERROR - [/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkcore/errors/__init__.py:35] - RtasrError occurred: [Errno -3] 域名解析出现暂时性错误 (Error Code: -1)
+2025-09-30 17:45:09 CST - XfyunPythonSDK - ERROR - [/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkspeech/rtasr_client.py:279] - Failed to stream audio: RtasrError: [Errno -3] 域名解析出现暂时性错误 (Error Code: -1)
+2025-09-30 17:45:09 CST - XfyunPythonSDK - ERROR - [/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkcore/errors/__init__.py:35] - RtasrError occurred: Failed to stream audio: RtasrError: [Errno -3] 域名解析出现暂时性错误 (Error Code: -1) (Error Code: -1)
+Traceback (most recent call last):
+  File "/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkspeech/rtasr_client.py", line 273, in stream
+    for content in self.client.subscribe(timeout=self.request_timeout):
+  File "/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkspeech/rtasr_client.py", line 152, in subscribe
+    raise RtasrError(content["error"], content.get("error_code", -1))
+xfyunsdkcore.errors.RtasrError: RtasrError: [Errno -3] 域名解析出现暂时性错误 (Error Code: -1)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/skvyi/QT/realtime.py", line 973, in _process_results
+    for result in self._generator:
+  File "/home/skvyi/QT/.venv/lib/python3.10/site-packages/xfyunsdkspeech/rtasr_client.py", line 280, in stream
+    raise RtasrError(f"Failed to stream audio: {str(e)}")
+xfyunsdkcore.errors.RtasrError: RtasrError: Failed to stream audio: RtasrError: [Errno -3] 域名解析出现暂时性错误 (Error Code: -1) (Error Code: -1)
+[2025-09-30 17:44:46] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+ICE default IO error handler doing an exit(), pid = 1499, errno = 32
+[2025-09-30 17:47:43] GUI 程序异常退出，退出码：1
+[2025-09-30 17:44:46] 开始启动 GUI 程序...
+[2025-09-30 17:44:46] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+[2025-09-30 17:44:47] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 17:46:37] GUI 程序正常退出
+[2025-09-30 17:45:00] 开始启动 GUI 程序...
+[2025-09-30 17:45:00] 正在启动脚本：/home/skvyi/QT/realtime.py
+[2025-09-30 17:44:47] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 17:46:02] GUI 程序正常退出
+[2025-09-30 17:44:47] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 17:47:07] GUI 程序正常退出
+[2025-09-30 17:44:47] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 17:53:45] GUI 程序正常退出
+[2025-09-30 17:44:47] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务器线程已启动
+文件共享服务线程已在端口 8080 启动...
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-09-30 18:02:27] GUI 程序正常退出
+[2025-09-30 17:44:46] 开始启动 GUI 程序...
+[2025-09-30 17:44:47] 正在启动脚本：/home/skvyi/QT/realtime.py
+Warning: Ignoring XDG_SESSION_TYPE=wayland on Gnome. Use QT_QPA_PLATFORM=wayland to run on Wayland anyway.
+文件共享服务线程已在端口 8080 启动...
+文件共享服务器线程已启动
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+获取本地IP地址失败: [Errno 101] 网络不可达
+正在关闭文件共享服务线程...
+文件共享服务线程已关闭。
+文件共享服务器线程已停止
+[2025-10-04 17:47:14] GUI 程序正常退出
