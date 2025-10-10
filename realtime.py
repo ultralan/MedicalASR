@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
     QWidget,
     QFileDialog,
     QListWidget,
+    QScroller,
     QSplitter,
     QMessageBox,
     QListWidgetItem,
@@ -1464,6 +1465,8 @@ class SpeechRecognitionApp(QWidget):
             QListWidget::item { padding: 8px; } 
             QListWidget::item:selected { background-color: #007AFF; color: white; }
         """)
+        # 启用QScroller以支持触摸滑动
+        QScroller.grabGesture(self._session_list_widget.viewport(), QScroller.LeftMouseButtonGesture)
         left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
         
         # 会话操作按钮
