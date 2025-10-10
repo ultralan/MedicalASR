@@ -1245,7 +1245,7 @@ class ChatDisplay(QScrollArea):
         self._layout.setContentsMargins(10, 10, 10, 10)
         self._layout.addStretch(1)
         self.setWidget(self._container)
-        
+        QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
         self.setStyleSheet("""
             QScrollArea { 
                 background-color: white; 
