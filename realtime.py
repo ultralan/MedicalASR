@@ -854,6 +854,7 @@ class AudioRecorder:
         self._stream_closed_event = threading.Event()
         self._voiceprint_sent = False  # 新增：跟踪是否已发送声纹
         self._voiceprint_stream = None  # 声纹流
+        self._frames = []  # 存储录制的音频帧
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -938,6 +939,7 @@ class AudioRecorder:
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
+                    self._frames.append(data)
                     
                     # 只有实时音频才更新波形
                     if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
