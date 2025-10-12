@@ -792,8 +792,7 @@ class AsrListener(RtasrCallback):
     def _on_intermediate_timeout(self):
         """中间结果超时处理，将结果添加到气泡"""
         if self._pending_text.strip():
-            # 确保在主线程中执行UI操作
-            QTimer.singleShot(0, lambda: self._signals.add_delayed_intermediate.emit(self._pending_text.strip(), self._pending_role))
+            self._signals.add_delayed_intermediate.emit(self._pending_text.strip(), self._pending_role)
         self._pending_text = ""
         self._pending_role = 1
 
@@ -856,8 +855,8 @@ class AsrListener(RtasrCallback):
                     self._pending_text = full_text
                     self._pending_role = current_role
                     
-                    # 显示临时中间结果，确保在主线程执行
-                    QTimer.singleShot(0, lambda: self._signals.show_intermediate_result.emit(full_text, current_role))
+                    # 显示临时中间结果
+                    self._signals.show_intermediate_result.emit(full_text, current_role)
                     
                     # 启动或重启计时器
                     self._intermediate_timer.start(INTERMEDIATE_DELAY)
@@ -1798,26 +1797,12 @@ class SpeechRecognitionApp(QWidget):
 
     def _on_show_intermediate(self, text: str, role_id: int):
         """显示中间结果"""
-        # 确保在主线程中更新UI
-        if QThread.currentThread() != self.thread():
-            QTimer.singleShot(0, lambda: self._chat_display.show_intermediate_result(text, role_id))
-        else:
-            self._chat_display.show_intermediate_result(text, role_id)
+        self._chat_display.show_intermediate_result(text, role_id)
 
     def _on_add_delayed_intermediate(self, text: str, role_id: int):
         """添加延迟的中间结果到气泡"""
-        # 确保在主线程中更新UI
-        if QThread.currentThread() != self.thread():
-            QTimer.singleShot(0, lambda: self._process_delayed_intermediate(text, role_id))
-        else:
-            self._process_delayed_intermediate(text, role_id)
-    
-    def _process_delayed_intermediate(self, text: str, role_id: int):
-        """处理延迟的中间结果，确保UI更新"""
         self._chat_display.hide_intermediate_result()
         self._chat_display.update_temp_message(text, role_id)
-        # 强制UI更新
-        QApplication.processEvents()
 
     def _open_voiceprint_dialog(self):
         """打开医生声纹录制对话框"""
