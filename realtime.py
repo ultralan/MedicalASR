@@ -763,6 +763,8 @@ class SignalEmitter(QObject):
     end_signal = pyqtSignal(str, int); complete_signal = pyqtSignal(dict); error_signal = pyqtSignal(dict)
     status_signal = pyqtSignal(str); new_message_signal = pyqtSignal(str, int, str)
     update_ui_signal = pyqtSignal()
+    show_interim_label_signal = pyqtSignal(str, int)  # 显示中间结果
+    hide_interim_label_signal = pyqtSignal()  # 隐藏中间结果
     # 线程状态信号
     thread_state_signal = pyqtSignal(bool)
     interim_result_signal = pyqtSignal()  
@@ -819,11 +821,14 @@ class AsrListener(RtasrCallback):
                     
                 current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 if result_type == "1": 
-                    self._signals.change_signal.emit(full_text, current_role)
+                    # self._signals.change_signal.emit(full_text, current_role)
+                    self._signals.show_interim_label_signal.emit(full_text, current_role)
                     self._signals.interim_result_signal.emit()  # 发送中间结果信号
                 elif result_type == "0" and not self._segment_ended[seg_id]:
                     self._signals.end_signal.emit(full_text, current_role); 
                     self._cache[seg_id] = (full_text, current_role)
+                    # 隐藏中间结果标签
+                    self._signals.hide_interim_label_signal.emit()
                     self._current_idx = seg_id; self._segment_ended[seg_id] = True
                     self._signals.new_message_signal.emit(full_text, current_role, current_time)
                     self._signals.final_result_signal.emit()  # 发送最终结果信号
@@ -1232,6 +1237,7 @@ class ChatDisplay(QScrollArea):
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
         self._current_role_id: int = 1
+        self._interim_label = QLabel() # 中间结果标签
         self._setup_ui()
     
     def _setup_ui(self) -> None:
@@ -1243,10 +1249,16 @@ class ChatDisplay(QScrollArea):
         self._layout = QVBoxLayout(self._container)
         self._layout.setSpacing(5)
         self._layout.setContentsMargins(10, 10, 10, 10)
+
+        # 中间结果标签
+        self._interim_label.setAlignment(Qt.AlignCenter)
+        self._interim_label.setStyleSheet("color: #8E8E93; font-size: 14px; padding: 5px; background: transparent;")
+        self._interim_label.hide()  # 默认隐藏
+        self._layout.addWidget(self._interim_label)
+
         self._layout.addStretch(1)
         QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
         self.setWidget(self._container)
-        
         self.setStyleSheet("""
             QScrollArea { 
                 background-color: white; 
@@ -1276,6 +1288,18 @@ class ChatDisplay(QScrollArea):
             if item := self._layout.takeAt(0):
                 if widget := item.widget():
                     widget.deleteLater()
+
+    def show_interim_result(self, text: str, role_id: int):
+        """显示中间结果"""
+        # role_name = "医生" if role_id == 1 else "患者"
+        self._interim_label.setText(f"识别到：{text}")
+        self._interim_label.show()
+        self._auto_scroll()
+    
+    def hide_interim_result(self):
+        """隐藏中间结果"""
+        self._interim_label.hide()
+        self._interim_label.setText("")
     
     def add_message(self, text: str, role_id: int, is_temp: bool = False) -> None:
         if text.strip():
@@ -1368,6 +1392,12 @@ class SpeechRecognitionApp(QWidget):
         self._server_info_timer = QTimer(self)
         self._server_info_timer.timeout.connect(self._update_server_info)
         self._server_info_timer.start(5000)
+
+        self._interim_timer = QTimer(self)
+        self._interim_timer.setSingleShot(True)
+        self._interim_timer.timeout.connect(self._on_interim_timeout)
+        self._current_interim_role = -1
+        self._current_interim_text = ""
         
         # 初始化UI
         self._init_ui()
@@ -1700,6 +1730,10 @@ class SpeechRecognitionApp(QWidget):
         # USB设备相关信号
         self._usb_monitor.devices_updated.connect(self._on_usb_devices_updated)
         self._usb_combo.currentIndexChanged.connect(self._on_usb_device_selected)
+
+        # 中间结果信号连接
+        self._signals.show_interim_label_signal.connect(self._on_show_interim_label)
+        self._signals.hide_interim_label_signal.connect(self._on_hide_interim_label)
 
     def _open_voiceprint_dialog(self):
         """打开医生声纹录制对话框"""
@@ -2040,6 +2074,44 @@ class SpeechRecognitionApp(QWidget):
                         self._update_status(f"本地导出目录已创建并设置为: {new_dir}")
                     except Exception as e:
                         QMessageBox.critical(self, "错误", f"无法创建目录: {e}")
+
+
+    def _on_show_interim_label(self, text: str, role_id: int):
+        """显示中间结果标签"""
+        # 如果角色变化，取消当前计时器并处理之前的中间结果
+        if role_id != self._current_interim_role and self._current_interim_role != -1:
+            self._interim_timer.stop()
+            self._on_interim_timeout()
+        
+        # 更新当前中间结果信息
+        self._current_interim_role = role_id
+        self._current_interim_text = text
+        
+        # 显示中间结果
+        self._chat_display.show_interim_result(text, role_id)
+        
+        # 重启计时器
+        self._interim_timer.stop()
+        self._interim_timer.start(2000)  # 2秒后超时
+    
+    def _on_hide_interim_label(self):
+        """隐藏中间结果标签"""
+        self._chat_display.hide_interim_result()
+        self._interim_timer.stop()
+        self._current_interim_role = -1
+        self._current_interim_text = ""
+    
+    def _on_interim_timeout(self):
+        """中间结果超时处理，将结果添加到气泡框"""
+        if self._current_interim_text and self._current_interim_role != -1:
+            # 将中间结果添加到气泡框
+            self._chat_display.update_temp_message(self._current_interim_text, self._current_interim_role)
+            # 隐藏中间结果标签
+            self._chat_display.hide_interim_result()
+        
+        # 重置状态
+        self._current_interim_role = -1
+        self._current_interim_text = ""
 
     # --- USB设备相关方法 ---
     def _on_usb_devices_updated(self, devices: list):
