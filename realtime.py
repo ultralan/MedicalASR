@@ -1997,7 +1997,7 @@ class SpeechRecognitionApp(QWidget):
         """实际执行停止操作"""
         try:
             self._recorder.stop()
-            self._chat_display.complete_temp_message("", self._chat_display._current_role_id)
+            # self._chat_display.complete_temp_message("", self._chat_display._current_role_id)
             self._client = None
             self._listener = None
             
