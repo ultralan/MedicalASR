@@ -39,6 +39,7 @@ from PyQt5.QtWidgets import (
     QDialog,
     QLineEdit,
     QFormLayout,
+    QScroller,
     QTextEdit,
     QProgressBar
 )
@@ -1243,6 +1244,7 @@ class ChatDisplay(QScrollArea):
         self._layout.setSpacing(5)
         self._layout.setContentsMargins(10, 10, 10, 10)
         self._layout.addStretch(1)
+        QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
         self.setWidget(self._container)
         
         self.setStyleSheet("""
@@ -1465,6 +1467,7 @@ class SpeechRecognitionApp(QWidget):
             QListWidget::item:selected { background-color: #007AFF; color: white; }
         """)
         left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
+        QScroller.grabGesture(self._session_list_widget.viewport(), QScroller.LeftMouseButtonGesture)
         
         # 会话操作按钮
         session_btn_layout = QHBoxLayout()
