@@ -1227,7 +1227,7 @@ class ChatBubble(QFrame):
                 elif self._role_id >= 2:  # 患者 - 绿色  
                     self.bubble_label.setStyleSheet("background-color: #34C759; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
 
-class ChatDisplay(QScroller):
+class ChatDisplay(QScrollArea):
     def __init__(self) -> None:
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
@@ -1244,10 +1244,11 @@ class ChatDisplay(QScroller):
         self._layout.setSpacing(5)
         self._layout.setContentsMargins(10, 10, 10, 10)
         self._layout.addStretch(1)
+        QScroller.grabGesture(self._container.viewport(), QScroller.LeftMouseButtonGesture)
         self.setWidget(self._container)
         
         self.setStyleSheet("""
-            QScroller { 
+            QScrollArea { 
                 background-color: white; 
                 border: 1px solid #E5E5EA; 
                 border-radius: 10px; 
@@ -1466,6 +1467,7 @@ class SpeechRecognitionApp(QWidget):
             QListWidget::item:selected { background-color: #007AFF; color: white; }
         """)
         left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
+        QScroller.grabGesture(self._session_list_widget.viewport(), QScroller.LeftMouseButtonGesture)
         
         # 会话操作按钮
         session_btn_layout = QHBoxLayout()
