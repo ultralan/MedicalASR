@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
     QWidget,
     QFileDialog,
     QListWidget,
+    QScroller,
     QSplitter,
     QMessageBox,
     QListWidgetItem,
@@ -39,7 +40,6 @@ from PyQt5.QtWidgets import (
     QDialog,
     QLineEdit,
     QFormLayout,
-    QScroller,
     QTextEdit,
     QProgressBar
 )
@@ -80,6 +80,7 @@ WAVEFORM_BUFFER_SIZE = 2048
 AUDIO_SEND_INTERVAL = 0.04
 UPLOAD_TIMEOUT = 15.0
 SILENCE_TIMEOUT = 3000  # 静音超时时间，单位毫秒，用于启用停止按钮和会话操作
+INTERIM_DELAY = 2000  # 中间结果延迟显示时间，单位毫秒
 
 # 声纹录制参数
 VOICEPRINT_SAMPLE_RATE = 16000
@@ -757,19 +758,20 @@ class LocalExportDirDialog(QDialog):
         return self.dir_edit.text()
 
 
-
 class SignalEmitter(QObject):
     start_signal = pyqtSignal(dict); begin_signal = pyqtSignal(dict); change_signal = pyqtSignal(str, int)
     end_signal = pyqtSignal(str, int); complete_signal = pyqtSignal(dict); error_signal = pyqtSignal(dict)
     status_signal = pyqtSignal(str); new_message_signal = pyqtSignal(str, int, str)
     update_ui_signal = pyqtSignal()
-    show_interim_label_signal = pyqtSignal(str, int)  # 显示中间结果
-    hide_interim_label_signal = pyqtSignal()  # 隐藏中间结果
     # 线程状态信号
     thread_state_signal = pyqtSignal(bool)
     interim_result_signal = pyqtSignal()  
     final_result_signal = pyqtSignal()  
     server_info_updated = pyqtSignal(dict)
+    # 新增：中间结果显示相关信号
+    show_interim_label_signal = pyqtSignal(str, int)  # 显示中间结果标签
+    hide_interim_label_signal = pyqtSignal()          # 隐藏中间结果标签
+
 
 class AsrListener(RtasrCallback):
     def __init__(self, signals: SignalEmitter) -> None:
@@ -821,23 +823,26 @@ class AsrListener(RtasrCallback):
                     
                 current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 if result_type == "1": 
-                    # self._signals.change_signal.emit(full_text, current_role)
+                    # 修改：发送信号显示中间结果标签
                     self._signals.show_interim_label_signal.emit(full_text, current_role)
                     self._signals.interim_result_signal.emit()  # 发送中间结果信号
                 elif result_type == "0" and not self._segment_ended[seg_id]:
+                    # 修改：隐藏中间结果标签
+                    self._signals.hide_interim_label_signal.emit()
                     self._signals.end_signal.emit(full_text, current_role); 
                     self._cache[seg_id] = (full_text, current_role)
-                    # 隐藏中间结果标签
-                    self._signals.hide_interim_label_signal.emit()
                     self._current_idx = seg_id; self._segment_ended[seg_id] = True
                     self._signals.new_message_signal.emit(full_text, current_role, current_time)
                     self._signals.final_result_signal.emit()  # 发送最终结果信号
                 elif result_type == "2":
+                    # 修改：隐藏中间结果标签
+                    self._signals.hide_interim_label_signal.emit()
                     self._signals.complete_signal.emit(data)
                     end_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     self._signals.new_message_signal.emit("=== 会话结束 ===", 0, end_time)
         except Exception: 
             traceback.print_exc()
+
 
 class AudioRecorder:
     def __init__(self) -> None:
@@ -859,6 +864,7 @@ class AudioRecorder:
         self._stream_closed_event = threading.Event()
         self._voiceprint_sent = False  # 新增：跟踪是否已发送声纹
         self._voiceprint_stream = None  # 声纹流
+        self._frames = []  # 存储录制的音频帧
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -924,6 +930,11 @@ class AudioRecorder:
                 self._cleanup_resources()  # 发生错误时清理资源
                 return False, f"录音启动失败: {e}"
 
+    def get_recorded_frames(self) -> bytes:
+        """返回已录制的全部 PCM 帧（用于导出时写 wav）"""
+        with self._lock:
+            return b''.join(self._frames)
+    
     def _record_loop(self) -> None:
         try:
             while not self._stop_event.is_set() and self._is_recording:
@@ -938,6 +949,7 @@ class AudioRecorder:
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
+                    self._frames.append(data)
                     
                     # 只有实时音频才更新波形
                     if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
@@ -1145,7 +1157,7 @@ class ModernButton(QPushButton):
             self.setStyleSheet(f"QPushButton {{ background-color: #8E8E93; color: white; {style_base.format(22, 12, 24, 80)} }} QPushButton:hover {{ background-color: #6D6D70; }} QPushButton:pressed {{ background-color: #48484A; }} QPushButton:disabled {{ background-color: #E5E5EA; color: #8E8E93; }}")
 
 class ExportButton(ModernButton):
-    def __init__(self, text: str = "导出 TXT") -> None:
+    def __init__(self, text: str = "导出会话") -> None:
         super().__init__(text, primary=False)
         self.setStyleSheet("""QPushButton { background-color: #34C759; color: white; border: none; border-radius: 18px; padding: 8px 16px; font-weight: 500; font-size: 12px; min-width: 80px; } QPushButton:hover { background-color: #28A745; } QPushButton:pressed { background-color: #1F8834; } QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }""")
         self.setFixedSize(100, 36)
@@ -1237,7 +1249,7 @@ class ChatDisplay(QScrollArea):
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
         self._current_role_id: int = 1
-        self._interim_label = QLabel() # 中间结果标签
+        self._interim_label = QLabel()  # 新增：中间结果标签
         self._setup_ui()
     
     def _setup_ui(self) -> None:
@@ -1249,16 +1261,16 @@ class ChatDisplay(QScrollArea):
         self._layout = QVBoxLayout(self._container)
         self._layout.setSpacing(5)
         self._layout.setContentsMargins(10, 10, 10, 10)
-
-        # 中间结果标签
+        
+        # 新增：配置中间结果标签
         self._interim_label.setAlignment(Qt.AlignCenter)
         self._interim_label.setStyleSheet("color: #8E8E93; font-size: 14px; padding: 5px; background: transparent;")
         self._interim_label.hide()  # 默认隐藏
         self._layout.addWidget(self._interim_label)
-
+        
         self._layout.addStretch(1)
-        QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
         self.setWidget(self._container)
+        QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
         self.setStyleSheet("""
             QScrollArea { 
                 background-color: white; 
@@ -1288,18 +1300,7 @@ class ChatDisplay(QScrollArea):
             if item := self._layout.takeAt(0):
                 if widget := item.widget():
                     widget.deleteLater()
-
-    def show_interim_result(self, text: str, role_id: int):
-        """显示中间结果"""
-        # role_name = "医生" if role_id == 1 else "患者"
-        self._interim_label.setText(f"识别到：{text}")
-        self._interim_label.show()
-        self._auto_scroll()
-    
-    def hide_interim_result(self):
-        """隐藏中间结果"""
-        self._interim_label.hide()
-        self._interim_label.setText("")
+        self._interim_label.hide()  # 隐藏中间结果标签
     
     def add_message(self, text: str, role_id: int, is_temp: bool = False) -> None:
         if text.strip():
@@ -1350,6 +1351,18 @@ class ChatDisplay(QScrollArea):
     def _auto_scroll(self):
         QApplication.processEvents()
         self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+    
+    # 新增：显示中间结果
+    def show_interim_result(self, text: str, role_id: int):
+        role_name = "医生" if role_id == 1 else "患者"
+        self._interim_label.setText(f"（{role_name}正在说）{text}")
+        self._interim_label.show()
+        self._auto_scroll()
+    
+    # 新增：隐藏中间结果
+    def hide_interim_result(self):
+        self._interim_label.hide()
+        self._interim_label.setText("")
 
 
 # --- 主应用窗口 ---
@@ -1392,7 +1405,8 @@ class SpeechRecognitionApp(QWidget):
         self._server_info_timer = QTimer(self)
         self._server_info_timer.timeout.connect(self._update_server_info)
         self._server_info_timer.start(5000)
-
+        
+        # 新增：中间结果计时器和状态
         self._interim_timer = QTimer(self)
         self._interim_timer.setSingleShot(True)
         self._interim_timer.timeout.connect(self._on_interim_timeout)
@@ -1496,8 +1510,9 @@ class SpeechRecognitionApp(QWidget):
             QListWidget::item { padding: 8px; } 
             QListWidget::item:selected { background-color: #007AFF; color: white; }
         """)
-        left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
+        # 启用QScroller以支持触摸滑动
         QScroller.grabGesture(self._session_list_widget.viewport(), QScroller.LeftMouseButtonGesture)
+        left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
         
         # 会话操作按钮
         session_btn_layout = QHBoxLayout()
@@ -1714,6 +1729,10 @@ class SpeechRecognitionApp(QWidget):
         self._signals.final_result_signal.connect(self._on_final_result)
         self._silence_timer.timeout.connect(self._enable_controls_after_silence)
         
+        # 新增：中间结果信号连接
+        self._signals.show_interim_label_signal.connect(self._on_show_interim_label)
+        self._signals.hide_interim_label_signal.connect(self._on_hide_interim_label)
+        
         # 会话管理信号
         self._new_session_btn.clicked.connect(self._create_new_session)
         self._delete_session_btn.clicked.connect(self._delete_selected_session)
@@ -1730,10 +1749,6 @@ class SpeechRecognitionApp(QWidget):
         # USB设备相关信号
         self._usb_monitor.devices_updated.connect(self._on_usb_devices_updated)
         self._usb_combo.currentIndexChanged.connect(self._on_usb_device_selected)
-
-        # 中间结果信号连接
-        self._signals.show_interim_label_signal.connect(self._on_show_interim_label)
-        self._signals.hide_interim_label_signal.connect(self._on_hide_interim_label)
 
     def _open_voiceprint_dialog(self):
         """打开医生声纹录制对话框"""
@@ -1967,6 +1982,8 @@ class SpeechRecognitionApp(QWidget):
             self._is_recording = False
             self._is_processing_stop = False
             self._silence_timer.stop()
+            self._interim_timer.stop()  # 停止中间结果计时器
+            self._chat_display.hide_interim_result()  # 隐藏中间结果标签
             self._signals.update_ui_signal.emit()
 
     def _add_conversation_record(self, text: str, role_id: int, timestamp: str) -> None:
@@ -1984,7 +2001,7 @@ class SpeechRecognitionApp(QWidget):
         print(f"记录已保存到 {self._current_session_id}: {timestamp} | {role_name} | {text}")
 
     def _export_conversation(self) -> None:
-        """导出会话为TXT"""
+        """导出会话"""
         if not self._current_session_id:
             QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。")
             return
@@ -2010,22 +2027,13 @@ class SpeechRecognitionApp(QWidget):
             QMessageBox.information(self, "提示", "当前会话没有记录可导出。")
             return
 
-        default_filename = f"{self._current_session_id}.txt"
-        file_path = os.path.join(target_dir, default_filename)
-        
-        # 覆盖确认
-        if os.path.exists(file_path):
-            reply = QMessageBox.question(
-                self, "文件已存在", 
-                f"文件 {default_filename} 已存在，是否覆盖？",
-                QMessageBox.Yes | QMessageBox.No, 
-                QMessageBox.No
-            )
-            if reply != QMessageBox.Yes:
-                return
+        export_folder = os.path.join(target_dir, self._current_session_id)
+        os.makedirs(export_folder, exist_ok=True)
 
+        # txt
+        txt_path = os.path.join(export_folder, f"{self._current_session_id}.txt")
         try:
-            with open(file_path, 'w', encoding='utf-8') as f:
+            with open(txt_path, 'w', encoding='utf-8') as f:
                 f.write("=" * 50 + "\n")
                 f.write(f"              医患对话记录\n")
                 f.write(f"              会话ID: {session_data.get('session_id')}\n")
@@ -2033,7 +2041,7 @@ class SpeechRecognitionApp(QWidget):
                 if session_data.get('has_doctor_voiceprint'):
                     f.write(f"              包含医生声纹: 是\n")
                 f.write("=" * 50 + "\n\n")
-                
+
                 for record in session_data["records"]:
                     role_name = record.get("role", "系统")
                     if "说话人" in role_name:
@@ -2042,21 +2050,40 @@ class SpeechRecognitionApp(QWidget):
                             role_name = "医生" if role_id == 1 else "患者"
                         except:
                             role_name = "患者"
-                    
+
                     if "===" in record.get("text", ""):
                         f.write(f"【系统】{record['text']}\n\n")
                     else:
                         f.write(f"[{record['timestamp']}]\n")
                         f.write(f"{role_name}：{record['text']}\n\n")
-                
+
                 f.write("=" * 50 + "\n")
                 f.write(f"              记录结束\n")
                 f.write(f"              导出时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
                 f.write("=" * 50 + "\n")
-            
-            self._chat_display.add_system_message(f"会话已导出至{location_type}:\n{file_path}")
         except Exception as e:
-            self._chat_display.add_system_message(f"导出失败: {e}")
+            self._chat_display.add_system_message(f"TXT 导出失败: {e}")
+            return
+
+        # wav
+        wav_path = os.path.join(export_folder, f"{self._current_session_id}.wav")
+        try:
+            pcm_data = self._recorder.get_recorded_frames()
+            if pcm_data:
+                with wave.open(wav_path, 'wb') as wf:
+                    wf.setnchannels(CHANNELS)
+                    wf.setsampwidth(self._recorder._pyaudio.get_sample_size(AUDIO_FORMAT))
+                    wf.setframerate(SAMPLE_RATE)
+                    wf.writeframes(pcm_data)
+            else:
+                wav_path = None  # 没有录音数据就跳过
+        except Exception as e:
+            self._chat_display.add_system_message(f"WAV 导出失败: {e}")
+            wav_path = None
+
+        # 5. 反馈
+        msg = f"会话已导出至{location_type}:\n{export_folder}"
+        self._chat_display.add_system_message(msg)
 
     def _open_settings_dialog(self):
         """打开本地导出目录设置对话框"""
@@ -2074,44 +2101,6 @@ class SpeechRecognitionApp(QWidget):
                         self._update_status(f"本地导出目录已创建并设置为: {new_dir}")
                     except Exception as e:
                         QMessageBox.critical(self, "错误", f"无法创建目录: {e}")
-
-
-    def _on_show_interim_label(self, text: str, role_id: int):
-        """显示中间结果标签"""
-        # 如果角色变化，取消当前计时器并处理之前的中间结果
-        if role_id != self._current_interim_role and self._current_interim_role != -1:
-            self._interim_timer.stop()
-            self._on_interim_timeout()
-        
-        # 更新当前中间结果信息
-        self._current_interim_role = role_id
-        self._current_interim_text = text
-        
-        # 显示中间结果
-        self._chat_display.show_interim_result(text, role_id)
-        
-        # 重启计时器
-        self._interim_timer.stop()
-        self._interim_timer.start(2000)  # 2秒后超时
-    
-    def _on_hide_interim_label(self):
-        """隐藏中间结果标签"""
-        self._chat_display.hide_interim_result()
-        self._interim_timer.stop()
-        self._current_interim_role = -1
-        self._current_interim_text = ""
-    
-    def _on_interim_timeout(self):
-        """中间结果超时处理，将结果添加到气泡框"""
-        if self._current_interim_text and self._current_interim_role != -1:
-            # 将中间结果添加到气泡框
-            self._chat_display.update_temp_message(self._current_interim_text, self._current_interim_role)
-            # 隐藏中间结果标签
-            self._chat_display.hide_interim_result()
-        
-        # 重置状态
-        self._current_interim_role = -1
-        self._current_interim_text = ""
 
     # --- USB设备相关方法 ---
     def _on_usb_devices_updated(self, devices: list):
@@ -2151,87 +2140,5 @@ class SpeechRecognitionApp(QWidget):
         else:
             self._selected_usb_device = None
 
-    # --- result_type相关逻辑 ---
-    def _on_interim_result(self):
-        if self._is_recording:
-            self._stop_btn.setEnabled(False)
-            self._session_operations_enabled = False
-            self._silence_timer.stop()
-            self._update_status("正在识别中...")
-            self._update_control_buttons_state()
-
-    def _on_final_result(self):
-        if self._is_recording:
-            self._silence_timer.start(SILENCE_TIMEOUT)
-            self._update_status("等待说话间隙...")
-
-    def _enable_controls_after_silence(self):
-        if self._is_recording and not self._is_processing_stop:
-            self._stop_btn.setEnabled(True)
-            self._session_operations_enabled = True
-            self._update_status("可以停止录音或操作会话")
-            self._update_control_buttons_state()
-
-    # --- 其他UI更新方法 ---
-    def _on_recognition_start(self, _: dict) -> None:
-        self._chat_display.add_system_message("开始识别...")
-
-    def _on_result_change(self, text: str, role_id: int) -> None:
-        self._chat_display.update_temp_message(text, role_id)
-
-    def _on_sentence_end(self, text: str, role_id: int) -> None:
-        self._chat_display.complete_temp_message(text, role_id)
-    
-    def _on_recognition_complete(self, _: dict) -> None:
-        self._chat_display.add_system_message("识别完成")
-        self._is_new_session = False
-        self._session_operations_enabled = True
-        self._stop_recognition()
-        
-    def _on_recognition_error(self, response: dict) -> None:
-        self._chat_display.add_system_message(f"识别失败: {response.get('message', '未知错误')}")
-        self._is_new_session = False
-        self._session_operations_enabled = True
-        self._stop_recognition()
-        
-    def _update_status(self, message: str) -> None:
-        self._status_label.setText(message)
-
-    def _update_waveform(self, data: np.ndarray) -> None:
-        self._waveform_line.setData(data)
-    
-    def closeEvent(self, event) -> None:
-        """窗口关闭时清理资源"""
-        if self._is_processing_stop:
-            event.ignore()
-            return
-            
-        if self._is_recording:
-            self._stop_recognition()
-            time.sleep(0.5)
-        
-        self._usb_monitor.stop_monitoring()
-        self._stop_server()
-        event.accept()
-
-def main() -> None:
-    # 捕获所有未处理的异常
-    def handle_exception(exc_type, exc_value, exc_traceback):
-        if issubclass(exc_type, KeyboardInterrupt):
-            sys.__excepthook__(exc_type, exc_value, exc_traceback)
-            return
-            
-        print(f"未处理的异常: {exc_type} {exc_value}")
-        traceback.print_tb(exc_traceback)
-        QMessageBox.critical(None, "程序错误", f"发生未处理的异常:\n{exc_value}")
-    
-    sys.excepthook = handle_exception
-    
-    app = QApplication(sys.argv)
-    app.setStyle('Fusion')
-    window = SpeechRecognitionApp()
-    window.show()
-    sys.exit(app.exec_())
-
-if __name__ == '__main__':
-    main()
+    # --- 新增：中间结果处理方法 ---
+    def _on_show
