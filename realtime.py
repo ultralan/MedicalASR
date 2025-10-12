@@ -32,7 +32,6 @@ from PyQt5.QtWidgets import (
     QWidget,
     QFileDialog,
     QListWidget,
-    QScroller,
     QSplitter,
     QMessageBox,
     QListWidgetItem,
@@ -854,7 +853,6 @@ class AudioRecorder:
         self._stream_closed_event = threading.Event()
         self._voiceprint_sent = False  # 新增：跟踪是否已发送声纹
         self._voiceprint_stream = None  # 声纹流
-        self._frames = []  # 存储录制的音频帧
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -920,11 +918,6 @@ class AudioRecorder:
                 self._cleanup_resources()  # 发生错误时清理资源
                 return False, f"录音启动失败: {e}"
 
-    def get_recorded_frames(self) -> bytes:
-        """返回已录制的全部 PCM 帧（用于导出时写 wav）"""
-        with self._lock:
-            return b''.join(self._frames)
-    
     def _record_loop(self) -> None:
         try:
             while not self._stop_event.is_set() and self._is_recording:
@@ -939,7 +932,6 @@ class AudioRecorder:
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
-                    self._frames.append(data)
                     
                     # 只有实时音频才更新波形
                     if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
@@ -1147,7 +1139,7 @@ class ModernButton(QPushButton):
             self.setStyleSheet(f"QPushButton {{ background-color: #8E8E93; color: white; {style_base.format(22, 12, 24, 80)} }} QPushButton:hover {{ background-color: #6D6D70; }} QPushButton:pressed {{ background-color: #48484A; }} QPushButton:disabled {{ background-color: #E5E5EA; color: #8E8E93; }}")
 
 class ExportButton(ModernButton):
-    def __init__(self, text: str = "导出会话") -> None:
+    def __init__(self, text: str = "导出 TXT") -> None:
         super().__init__(text, primary=False)
         self.setStyleSheet("""QPushButton { background-color: #34C759; color: white; border: none; border-radius: 18px; padding: 8px 16px; font-weight: 500; font-size: 12px; min-width: 80px; } QPushButton:hover { background-color: #28A745; } QPushButton:pressed { background-color: #1F8834; } QPushButton:disabled { background-color: #E5E5EA; color: #8E8E93; }""")
         self.setFixedSize(100, 36)
@@ -1252,7 +1244,7 @@ class ChatDisplay(QScrollArea):
         self._layout.setContentsMargins(10, 10, 10, 10)
         self._layout.addStretch(1)
         self.setWidget(self._container)
-        QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
+        
         self.setStyleSheet("""
             QScrollArea { 
                 background-color: white; 
@@ -1472,8 +1464,6 @@ class SpeechRecognitionApp(QWidget):
             QListWidget::item { padding: 8px; } 
             QListWidget::item:selected { background-color: #007AFF; color: white; }
         """)
-        # 启用QScroller以支持触摸滑动
-        QScroller.grabGesture(self._session_list_widget.viewport(), QScroller.LeftMouseButtonGesture)
         left_layout.addWidget(self._session_list_widget, 1)  # 添加拉伸因子
         
         # 会话操作按钮
@@ -1957,7 +1947,7 @@ class SpeechRecognitionApp(QWidget):
         print(f"记录已保存到 {self._current_session_id}: {timestamp} | {role_name} | {text}")
 
     def _export_conversation(self) -> None:
-        """导出会话"""
+        """导出会话为TXT"""
         if not self._current_session_id:
             QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。")
             return
@@ -1983,13 +1973,22 @@ class SpeechRecognitionApp(QWidget):
             QMessageBox.information(self, "提示", "当前会话没有记录可导出。")
             return
 
-        export_folder = os.path.join(target_dir, self._current_session_id)
-        os.makedirs(export_folder, exist_ok=True)
+        default_filename = f"{self._current_session_id}.txt"
+        file_path = os.path.join(target_dir, default_filename)
+        
+        # 覆盖确认
+        if os.path.exists(file_path):
+            reply = QMessageBox.question(
+                self, "文件已存在", 
+                f"文件 {default_filename} 已存在，是否覆盖？",
+                QMessageBox.Yes | QMessageBox.No, 
+                QMessageBox.No
+            )
+            if reply != QMessageBox.Yes:
+                return
 
-        # txt
-        txt_path = os.path.join(export_folder, f"{self._current_session_id}.txt")
         try:
-            with open(txt_path, 'w', encoding='utf-8') as f:
+            with open(file_path, 'w', encoding='utf-8') as f:
                 f.write("=" * 50 + "\n")
                 f.write(f"              医患对话记录\n")
                 f.write(f"              会话ID: {session_data.get('session_id')}\n")
@@ -1997,7 +1996,7 @@ class SpeechRecognitionApp(QWidget):
                 if session_data.get('has_doctor_voiceprint'):
                     f.write(f"              包含医生声纹: 是\n")
                 f.write("=" * 50 + "\n\n")
-
+                
                 for record in session_data["records"]:
                     role_name = record.get("role", "系统")
                     if "说话人" in role_name:
@@ -2006,40 +2005,21 @@ class SpeechRecognitionApp(QWidget):
                             role_name = "医生" if role_id == 1 else "患者"
                         except:
                             role_name = "患者"
-
+                    
                     if "===" in record.get("text", ""):
                         f.write(f"【系统】{record['text']}\n\n")
                     else:
                         f.write(f"[{record['timestamp']}]\n")
                         f.write(f"{role_name}：{record['text']}\n\n")
-
+                
                 f.write("=" * 50 + "\n")
                 f.write(f"              记录结束\n")
                 f.write(f"              导出时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
                 f.write("=" * 50 + "\n")
+            
+            self._chat_display.add_system_message(f"会话已导出至{location_type}:\n{file_path}")
         except Exception as e:
-            self._chat_display.add_system_message(f"TXT 导出失败: {e}")
-            return
-
-        # wav
-        wav_path = os.path.join(export_folder, f"{self._current_session_id}.wav")
-        try:
-            pcm_data = self._recorder.get_recorded_frames()
-            if pcm_data:
-                with wave.open(wav_path, 'wb') as wf:
-                    wf.setnchannels(CHANNELS)
-                    wf.setsampwidth(self._recorder._pyaudio.get_sample_size(AUDIO_FORMAT))
-                    wf.setframerate(SAMPLE_RATE)
-                    wf.writeframes(pcm_data)
-            else:
-                wav_path = None  # 没有录音数据就跳过
-        except Exception as e:
-            self._chat_display.add_system_message(f"WAV 导出失败: {e}")
-            wav_path = None
-
-        # 5. 反馈
-        msg = f"会话已导出至{location_type}:\n{export_folder}"
-        self._chat_display.add_system_message(msg)
+            self._chat_display.add_system_message(f"导出失败: {e}")
 
     def _open_settings_dialog(self):
         """打开本地导出目录设置对话框"""
