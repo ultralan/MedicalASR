@@ -1244,7 +1244,7 @@ class ChatDisplay(QScrollArea):
         self._layout.setSpacing(5)
         self._layout.setContentsMargins(10, 10, 10, 10)
         self._layout.addStretch(1)
-        QScroller.grabGesture(self._container.viewport(), QScroller.LeftMouseButtonGesture)
+        QScroller.grabGesture(self.viewport(), QScroller.LeftMouseButtonGesture)
         self.setWidget(self._container)
         
         self.setStyleSheet("""
