@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
     QFileDialog,
@@ -38,6 +39,7 @@ from PyQt5.QtWidgets import (
     QDialog,
     QLineEdit,
     QFormLayout,
+    QScroller,
     QTextEdit,
     QProgressBar
 )
@@ -755,6 +757,7 @@ class LocalExportDirDialog(QDialog):
         return self.dir_edit.text()
 
 
+
 class SignalEmitter(QObject):
     start_signal = pyqtSignal(dict); begin_signal = pyqtSignal(dict); change_signal = pyqtSignal(str, int)
     end_signal = pyqtSignal(str, int); complete_signal = pyqtSignal(dict); error_signal = pyqtSignal(dict)
@@ -1224,7 +1227,7 @@ class ChatBubble(QFrame):
                 elif self._role_id >= 2:  # 患者 - 绿色  
                     self.bubble_label.setStyleSheet("background-color: #34C759; color: white; border-radius: 18px; padding: 10px 14px; margin: 2px;")
 
-class ChatDisplay(QWidget):
+class ChatDisplay(QScroller):
     def __init__(self) -> None:
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
@@ -1232,15 +1235,36 @@ class ChatDisplay(QWidget):
         self._setup_ui()
     
     def _setup_ui(self) -> None:
-        self._layout = QVBoxLayout(self)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        
+        self._container = QWidget()
+        self._layout = QVBoxLayout(self._container)
         self._layout.setSpacing(5)
         self._layout.setContentsMargins(10, 10, 10, 10)
         self._layout.addStretch(1)
+        self.setWidget(self._container)
         
         self.setStyleSheet("""
-            background-color: white; 
-            border: 1px solid #E5E5EA; 
-            border-radius: 10px; 
+            QScroller { 
+                background-color: white; 
+                border: 1px solid #E5E5EA; 
+                border-radius: 10px; 
+            } 
+            QScrollBar:vertical { 
+                background-color: #F2F2F7; 
+                width: 8px; 
+                border-radius: 4px; 
+            } 
+            QScrollBar::handle:vertical { 
+                background-color: #C7C7CC; 
+                border-radius: 4px; 
+                min-height: 20px; 
+            } 
+            QScrollBar::handle:vertical:hover { 
+                background-color: #AEAEB2; 
+            }
         """)
     
     def clear(self) -> None:
@@ -1256,6 +1280,7 @@ class ChatDisplay(QWidget):
         if text.strip():
             bubble = ChatBubble(text.strip(), role_id, is_temporary=is_temp)
             self._layout.insertWidget(self._layout.count() - 1, bubble)
+            self._auto_scroll()
     
     def update_temp_message(self, text: str, role_id: int):
         """更新临时消息"""
@@ -1273,6 +1298,8 @@ class ChatDisplay(QWidget):
             self._layout.insertWidget(self._layout.count() - 1, self._current_temp_bubble)
         else:
             self._current_temp_bubble.update_text(text.strip())
+        
+        self._auto_scroll()
     
     def complete_temp_message(self, final_text: str, role_id: int = None):
         """完成临时消息，转换为永久消息"""
@@ -1286,12 +1313,18 @@ class ChatDisplay(QWidget):
             else:
                 self._current_temp_bubble.deleteLater()
             self._current_temp_bubble = None
+            self._auto_scroll()
     
     def add_system_message(self, text: str):
         label = QLabel(text)
         label.setAlignment(Qt.AlignCenter)
         label.setStyleSheet("color: #8E8E93; font-size: 12px; padding: 5px; background: transparent;")
         self._layout.insertWidget(self._layout.count() - 1, label)
+        self._auto_scroll()
+    
+    def _auto_scroll(self):
+        QApplication.processEvents()
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
 
 
 # --- 主应用窗口 ---
@@ -1425,7 +1458,7 @@ class SpeechRecognitionApp(QWidget):
         
         left_layout.addLayout(session_title_layout)
         
-        # 会话列表
+        # 会话列表 - 使用QScrollArea确保内容过多时可滚动
         self._session_list_widget = QListWidget()
         self._session_list_widget.setStyleSheet("""
             QListWidget { border: 1px solid #E5E5EA; border-radius: 8px; } 
