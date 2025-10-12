@@ -49,7 +49,8 @@ from PyQt5.QtCore import (
     Qt,
     QSize,
     QThread,
-    QTimer
+    QTimer,
+    QPoint
 )
 from PyQt5.QtGui import QFont, QFontMetrics, QIcon
 
@@ -1312,8 +1313,37 @@ class ChatDisplay(QScrollArea):
         super().__init__()
         self._current_temp_bubble: Optional[ChatBubble] = None
         self._current_role_id: int = 1
-        # 新增：中间结果居中显示Label
+        
+        # 新增：创建悬浮层容器和中间结果Label
+        self._floating_widget = QWidget(self)
+        self._floating_widget.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self._floating_widget.setAttribute(Qt.WA_TranslucentBackground)
+        self._floating_widget.hide()  # 默认隐藏
+        
+        # 创建中间结果Label并设置样式
         self._interim_label = QLabel()
+        self._interim_label.setAlignment(Qt.AlignCenter)
+        self._interim_label.setStyleSheet("""
+            QLabel {
+                background-color: #F5F5F7;
+                color: #6D6D70;
+                font-size: 16px;  /* 增大字体 */
+                font-style: italic;
+                border-radius: 16px;
+                padding: 12px 20px;  /* 增大内边距 */
+                max-width: 80%;  /* 限制宽度避免过长 */
+                word-wrap: break-word;
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);  /* 添加阴影增加立体感 */
+            }
+        """)
+        
+        # 将Label添加到悬浮层
+        floating_layout = QHBoxLayout(self._floating_widget)
+        floating_layout.setContentsMargins(0, 0, 0, 0)
+        floating_layout.addStretch()
+        floating_layout.addWidget(self._interim_label)
+        floating_layout.addStretch()
+        
         self._setup_ui()
     
     def _setup_ui(self) -> None:
@@ -1325,23 +1355,6 @@ class ChatDisplay(QScrollArea):
         self._layout = QVBoxLayout(self._container)
         self._layout.setSpacing(8)
         self._layout.setContentsMargins(15, 15, 15, 15)
-        
-        # 新增：中间结果居中Label（默认隐藏）
-        self._interim_label.setAlignment(Qt.AlignCenter)
-        self._interim_label.setStyleSheet("""
-            QLabel {
-                background-color: #F5F5F7;
-                color: #6D6D70;
-                font-size: 11px;
-                font-style: italic;
-                border-radius: 12px;
-                padding: 8px 16px;
-                max-width: 80%;  /* 限制宽度避免过长 */
-                word-wrap: break-word;
-            }
-        """)
-        self._interim_label.hide()
-        self._layout.addWidget(self._interim_label)  # 居中Label放在最上方
         
         # 对话气泡区域（通过Stretch控制气泡在下方）
         self._layout.addStretch(1)
@@ -1356,22 +1369,34 @@ class ChatDisplay(QScrollArea):
             QScrollBar::handle:vertical:hover { background-color: #AEAEB2; }
         """)
     
+    def resizeEvent(self, event):
+        """重写大小变化事件，确保悬浮层始终居中"""
+        super().resizeEvent(event)
+        # 计算悬浮层位置：顶部下方20px，宽度与滚动区域相同
+        if self._floating_widget.isVisible():
+            self._floating_widget.setGeometry(0, 20, self.width(), 80)  # 增加高度以容纳更大的文字
+            # 调整Label最大宽度为滚动区域的80%
+            self._interim_label.setMaximumWidth(int(self.width() * 0.8))
+    
     # 新增：更新中间结果显示
     def update_interim_display(self, text: str):
         if text.strip():
             self._interim_label.setText(text)
-            self._interim_label.show()
+            # 设置悬浮层大小和位置
+            self._floating_widget.setGeometry(0, 20, self.width(), 80)  # 增加高度
+            self._interim_label.setMaximumWidth(int(self.width() * 0.8))
+            self._floating_widget.show()
         else:
-            self._interim_label.hide()
+            self._floating_widget.hide()
     
-    # 原有方法保留（仅删除原临时气泡相关逻辑）
+    # 原有方法保留
     def clear(self) -> None:
         self.update_interim_display("")  # 清空中间显示
         if self._current_temp_bubble:
             self._current_temp_bubble.deleteLater()
             self._current_temp_bubble = None
-        while self._layout.count() > 2:  # 保留Label和Stretch
-            if item := self._layout.takeAt(1):  # 从气泡开始删除
+        while self._layout.count() > 1:  # 保留Stretch
+            if item := self._layout.takeAt(0):  # 从气泡开始删除
                 if widget := item.widget():
                     widget.deleteLater()
     
@@ -1997,7 +2022,7 @@ class SpeechRecognitionApp(QWidget):
         """实际执行停止操作"""
         try:
             self._recorder.stop()
-            # self._chat_display.complete_temp_message("", self._chat_display._current_role_id)
+            self._chat_display.complete_temp_message("", self._chat_display._current_role_id)
             self._client = None
             self._listener = None
             
