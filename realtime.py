@@ -89,6 +89,12 @@ VOICEPRINT_CHANNELS = 1
 VOICEPRINT_CHUNK = 1024
 VOICEPRINT_MAX_DURATION = 30  # 最长录制时长（秒）
 
+# 导出音频参数
+EXPORT_SAMPLE_RATE = 44100  # 提升导出音频采样率
+EXPORT_CHANNELS = 1
+EXPORT_FORMAT = pyaudio.paInt16
+EXPORT_CHUNK_SIZE = 2048  # 适合44.1kHz的块大小
+
 
 # 医生声纹录制对话框
 class DoctorVoiceprintDialog(QDialog):
@@ -895,8 +901,8 @@ class AsrListener(RtasrCallback):
                     # 启动/重置2秒计时器（传递当前文本和角色）
                     self._signals.interim_timer_signal.emit(full_text, current_role)
                 
-                # 2. 最终片段（result_type=0）：直接分配角色+保存记录
-                elif result_type == "0" and not self._segment_ended[seg_id]:
+                # 2. 最终片段（result_type=0）和会话结束（result_type=2）：直接分配角色+保存记录
+                elif result_type in ("0", "2") and not self._segment_ended[seg_id]:
                     # 停止中间显示和计时器
                     self._signals.interim_display_signal.emit("")
                     self._signals.interim_timer_signal.emit("", -1)
@@ -910,7 +916,7 @@ class AsrListener(RtasrCallback):
                     self._signals.final_result_signal.emit()
                 
                 # 3. 会话结束（result_type=2）：清理状态
-                elif result_type == "2":
+                if result_type == "2":
                     self._signals.interim_display_signal.emit("")
                     self._signals.interim_timer_signal.emit("", -1)
                     self._signals.complete_signal.emit(data)
@@ -919,6 +925,74 @@ class AsrListener(RtasrCallback):
         
         except Exception: 
             traceback.print_exc()
+
+
+# 音频录制器 - 用于导出音频
+class ExportAudioRecorder:
+    """专门用于导出高质量音频的录制器"""
+    def __init__(self):
+        self._pyaudio = None
+        self._stream = None
+        self._is_recording = False
+        self._frames = []
+        self._lock = threading.Lock()
+        
+    def start_recording(self):
+        """开始录制高质量音频"""
+        with self._lock:
+            if self._is_recording:
+                return False, "已经在录音中"
+                
+            try:
+                self._pyaudio = pyaudio.PyAudio()
+                self._stream = self._pyaudio.open(
+                    format=EXPORT_FORMAT,
+                    channels=EXPORT_CHANNELS,
+                    rate=EXPORT_SAMPLE_RATE,
+                    input=True,
+                    frames_per_buffer=EXPORT_CHUNK_SIZE
+                )
+                self._frames = []
+                self._is_recording = True
+                return True, "高质量音频录制开始"
+            except Exception as e:
+                return False, f"高质量音频录制启动失败: {str(e)}"
+    
+    def stop_recording(self):
+        """停止录制高质量音频"""
+        with self._lock:
+            if not self._is_recording:
+                return b''
+                
+            try:
+                if self._stream:
+                    self._stream.stop_stream()
+                    self._stream.close()
+                if self._pyaudio:
+                    self._pyaudio.terminate()
+                    
+                self._is_recording = False
+                recorded_data = b''.join(self._frames)
+                self._frames = []  # 清空缓存
+                return recorded_data
+            except Exception as e:
+                print(f"停止高质量音频录制错误: {e}")
+                return b''
+    
+    def read_audio_chunk(self):
+        """读取音频块"""
+        if not self._is_recording or not self._stream:
+            return None
+            
+        try:
+            chunk = self._stream.read(EXPORT_CHUNK_SIZE, exception_on_overflow=False)
+            with self._lock:
+                if self._is_recording:
+                    self._frames.append(chunk)
+            return chunk
+        except Exception as e:
+            print(f"读取高质量音频数据错误: {e}")
+            return None
 
 
 class AudioRecorder:
@@ -943,6 +1017,9 @@ class AudioRecorder:
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧，用于导出WAV
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
+        
+        # 新增：用于导出音频的录制器
+        self.export_recorder = ExportAudioRecorder()
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -974,6 +1051,11 @@ class AudioRecorder:
                 self._listener = listener
                 self._is_recording = True
                 self._last_send_time = time.time()
+                
+                # 启动导出音频录制器
+                success, msg = self.export_recorder.start_recording()
+                if not success:
+                    print(f"导出音频录制启动失败: {msg}")
                 
                 # 创建声纹增强的音频流
                 self._pyaudio = pyaudio.PyAudio()
@@ -1046,6 +1128,11 @@ class AudioRecorder:
                         if self._data_callback:
                             self._data_callback(self._waveform_data.copy())
                         
+                    # 同步读取导出音频
+                    export_chunk = self.export_recorder.read_audio_chunk()
+                    if export_chunk is None:
+                        print("导出音频录制已停止")
+                    
                     # 检查是否需要停止
                     if self._stop_event.wait(AUDIO_SEND_INTERVAL):
                         break
@@ -1115,6 +1202,9 @@ class AudioRecorder:
             except Exception as e:
                 print(f"等待录音线程结束错误: {e}")
 
+        # 停止导出音频录制
+        self.export_recorder.stop_recording()
+        
         # 清理音频资源
         self._cleanup_resources()
         
@@ -2029,6 +2119,9 @@ class SpeechRecognitionApp(QWidget):
             if self._current_session_id and audio_data:
                 self.session_manager.save_audio_to_session(self._current_session_id, audio_data)
             
+            # 获取高质量导出音频数据
+            export_audio_data = self._recorder.export_recorder.stop_recording()
+            
             self._recorder.stop()
             self._chat_display.update_interim_display("")  # 清除中间显示
             self._client = None
@@ -2037,6 +2130,9 @@ class SpeechRecognitionApp(QWidget):
             self._is_new_session = False
             self._session_operations_enabled = True
             self._signals.status_signal.emit("已停止录音，当前会话转为历史会话（不可再次录音）")
+            
+            # 保存高质量音频数据到实例变量，用于导出
+            self._export_audio_data = export_audio_data
             
         except Exception as e:
             print(f"停止录音错误: {e}")
@@ -2161,29 +2257,23 @@ class SpeechRecognitionApp(QWidget):
             self._chat_display.add_system_message(f"CSV 导出失败: {e}")
             return
 
-        # 导出WAV音频文件
+        # 导出高质量WAV音频文件（不包含声纹部分）
         wav_path = os.path.join(export_folder, f"{self._current_session_id}.wav")
         try:
-            # 从会话对应的音频文件中读取数据
-            session_audio_path = self.session_manager.get_audio_path(self._current_session_id)
-            if os.path.exists(session_audio_path):
-                # 读取会话音频文件
-                with wave.open(session_audio_path, 'rb') as rf:
-                    frames = rf.readframes(rf.getnframes())
-                
-                # 写入导出目录的WAV文件
+            if hasattr(self, '_export_audio_data') and self._export_audio_data:
+                # 将高质量音频数据写入WAV文件
                 with wave.open(wav_path, 'wb') as wf:
-                    wf.setnchannels(CHANNELS)
-                    wf.setsampwidth(pyaudio.get_sample_size(AUDIO_FORMAT))
-                    wf.setframerate(SAMPLE_RATE)
-                    wf.writeframes(frames)
+                    wf.setnchannels(EXPORT_CHANNELS)
+                    wf.setsampwidth(pyaudio.get_sample_size(EXPORT_FORMAT))
+                    wf.setframerate(EXPORT_SAMPLE_RATE)
+                    wf.writeframes(self._export_audio_data)
                 
-                self._chat_display.add_system_message(f"音频文件已保存: {wav_path}")
+                self._chat_display.add_system_message(f"高质量音频文件已保存: {wav_path}")
             else:
-                self._chat_display.add_system_message("没有找到录音数据，跳过WAV导出")
+                self._chat_display.add_system_message("没有找到高质量录音数据，跳过WAV导出")
                 wav_path = None  # 没有录音数据就跳过
         except Exception as e:
-            self._chat_display.add_system_message(f"WAV 导出失败: {e}")
+            self._chat_display.add_system_message(f"高质量WAV 导出失败: {e}")
             wav_path = None
 
         # 导出完成反馈
@@ -2342,6 +2432,3 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
-
-
-
