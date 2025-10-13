@@ -1,4 +1,3 @@
-
 import sys
 import threading
 import time
@@ -21,6 +20,7 @@ import pyudev
 import netifaces
 import wave
 import tempfile
+import csv
 
 from PyQt5.QtWidgets import (
     QApplication,
@@ -545,6 +545,10 @@ class SessionManager:
         """根据会话ID获取完整文件路径"""
         return os.path.join(self.directory, f"{session_id}.json")
 
+    def get_audio_path(self, session_id: str) -> str:
+        """根据会话ID获取音频文件路径"""
+        return os.path.join(self.directory, f"{session_id}_audio.wav")
+
     def list_sessions(self) -> List[Dict]:
         """扫描目录，返回所有会话的摘要列表"""
         sessions = []
@@ -580,7 +584,15 @@ class SessionManager:
         with open(session_path, 'w', encoding='utf-8') as f:
             json.dump(session_data, f, ensure_ascii=False, indent=4)
         
-        print(f"创建新会话: {session_id}")
+        # 创建对应的音频文件（空文件）
+        audio_path = self.get_audio_path(session_id)
+        with wave.open(audio_path, 'wb') as wf:
+            wf.setnchannels(CHANNELS)
+            wf.setsampwidth(pyaudio.get_sample_size(AUDIO_FORMAT))
+            wf.setframerate(SAMPLE_RATE)
+            wf.writeframes(b'')
+        
+        print(f"创建新会话: {session_id}, 音频文件: {audio_path}")
         return session_data
 
     def load_session(self, session_id: str) -> Optional[Dict]:
@@ -601,6 +613,12 @@ class SessionManager:
         if os.path.exists(session_path):
             os.remove(session_path)
             print(f"删除会话: {session_id}")
+        
+        # 同时删除对应的音频文件
+        audio_path = self.get_audio_path(session_id)
+        if os.path.exists(audio_path):
+            os.remove(audio_path)
+            print(f"删除音频文件: {audio_path}")
 
     def add_record_to_session(self, session_id: str, record: Dict) -> None:
         """向指定会话追加一条记录并保存"""
@@ -625,6 +643,19 @@ class SessionManager:
                     json.dump(session_data, f, ensure_ascii=False, indent=4)
             except Exception as e:
                 print(f"更新会话 {session_id} 失败: {e}")
+    
+    def save_audio_to_session(self, session_id: str, audio_data: bytes) -> None:
+        """将音频数据保存到会话的音频文件中"""
+        audio_path = self.get_audio_path(session_id)
+        try:
+            with wave.open(audio_path, 'wb') as wf:
+                wf.setnchannels(CHANNELS)
+                wf.setsampwidth(pyaudio.get_sample_size(AUDIO_FORMAT))
+                wf.setframerate(SAMPLE_RATE)
+                wf.writeframes(audio_data)
+            print(f"音频数据已保存到: {audio_path}")
+        except Exception as e:
+            print(f"保存音频数据到 {session_id} 失败: {e}")
 
 
 # USB设备监控类
@@ -761,6 +792,9 @@ class SignalEmitter(QObject):
     interim_display_signal = pyqtSignal(str)
     # 计时器控制信号（文本+角色ID，-1表示停止计时器）
     interim_timer_signal = pyqtSignal(str, int)
+    
+    # 音频数据信号
+    audio_data_signal = pyqtSignal(bytes)
 
 
 class AsrListener(RtasrCallback):
@@ -908,9 +942,14 @@ class AudioRecorder:
         self._voiceprint_sent = False  # 跟踪是否已发送声纹
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧，用于导出WAV
+        self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
+
+    def set_signal_emitter(self, signals: SignalEmitter) -> None:
+        """设置信号发射器"""
+        self._signals = signals
 
     def get_recorded_frames(self) -> bytes:
         """返回已录制的全部 PCM 帧（用于导出时写 wav）"""
@@ -1746,6 +1785,7 @@ class SpeechRecognitionApp(QWidget):
             pen=pg.mkPen('#007AFF', width=1.5)
         )
         self._recorder.set_waveform_callback(self._update_waveform)
+        self._recorder.set_signal_emitter(self._signals)  # 设置信号发射器
 
     def _connect_signals(self) -> None:
         """连接所有信号"""
@@ -2002,6 +2042,13 @@ class SpeechRecognitionApp(QWidget):
     def _perform_stop(self) -> None:
         """实际执行停止操作"""
         try:
+            # 获取录制的音频数据
+            audio_data = self._recorder.get_recorded_frames()
+            
+            # 将音频数据保存到会话对应的音频文件中
+            if self._current_session_id and audio_data:
+                self.session_manager.save_audio_to_session(self._current_session_id, audio_data)
+            
             self._recorder.stop()
             self._chat_display.update_interim_display("")  # 清除中间显示
             self._client = None
@@ -2035,7 +2082,7 @@ class SpeechRecognitionApp(QWidget):
         print(f"记录已保存到 {self._current_session_id}: {timestamp} | {role_name} | {text}")
 
     def _export_conversation(self) -> None:
-        """导出会话，包含TXT文本和WAV音频"""
+        """导出会话，包含TXT文本、CSV文本和WAV音频"""
         if not self._current_session_id:
             QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。")
             return
@@ -2061,7 +2108,7 @@ class SpeechRecognitionApp(QWidget):
             QMessageBox.information(self, "提示", "当前会话没有记录可导出。")
             return
 
-        # 创建会话专属文件夹，确保TXT和WAV在同一目录
+        # 创建会话专属文件夹，确保TXT、CSV和WAV在同一目录
         export_folder = os.path.join(target_dir, self._current_session_id)
         os.makedirs(export_folder, exist_ok=True)
 
@@ -2100,26 +2147,50 @@ class SpeechRecognitionApp(QWidget):
             self._chat_display.add_system_message(f"TXT 导出失败: {e}")
             return
 
-        # 导出WAV音频文件，确保参数正确设置
+        # 导出CSV文本记录
+        csv_path = os.path.join(export_folder, f"{self._current_session_id}.csv")
+        try:
+            with open(csv_path, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                # 写入CSV头部
+                writer.writerow(['Timestamp', 'Role', 'Text'])
+                
+                for record in session_data["records"]:
+                    role_name = record.get("role", "系统")
+                    if "说话人" in role_name:
+                        try:
+                            role_id = int(role_name.replace("说话人", ""))
+                            role_name = "医生" if role_id == 1 else "患者"
+                        except:
+                            role_name = "患者"
+                    
+                    # 过滤系统消息（如开始/结束标志）
+                    if "===" not in record.get("text", ""):
+                        writer.writerow([record['timestamp'], role_name, record['text']])
+        except Exception as e:
+            self._chat_display.add_system_message(f"CSV 导出失败: {e}")
+            return
+
+        # 导出WAV音频文件
         wav_path = os.path.join(export_folder, f"{self._current_session_id}.wav")
         try:
-            pcm_data = self._recorder.get_recorded_frames()
-            if pcm_data:
-                # 创建PyAudio实例获取样本宽度
-                temp_pyaudio = pyaudio.PyAudio()
-                sample_width = temp_pyaudio.get_sample_size(AUDIO_FORMAT)
+            # 从会话对应的音频文件中读取数据
+            session_audio_path = self.session_manager.get_audio_path(self._current_session_id)
+            if os.path.exists(session_audio_path):
+                # 读取会话音频文件
+                with wave.open(session_audio_path, 'rb') as rf:
+                    frames = rf.readframes(rf.getnframes())
                 
+                # 写入导出目录的WAV文件
                 with wave.open(wav_path, 'wb') as wf:
                     wf.setnchannels(CHANNELS)
-                    wf.setsampwidth(sample_width)  # 明确设置样本宽度，解决"sample width not specified"错误
+                    wf.setsampwidth(pyaudio.get_sample_size(AUDIO_FORMAT))
                     wf.setframerate(SAMPLE_RATE)
-                    wf.writeframes(pcm_data)
+                    wf.writeframes(frames)
                 
-                # 清理临时PyAudio实例
-                temp_pyaudio.terminate()
                 self._chat_display.add_system_message(f"音频文件已保存: {wav_path}")
             else:
-                self._chat_display.add_system_message("没有录音数据可导出为WAV文件")
+                self._chat_display.add_system_message("没有找到录音数据，跳过WAV导出")
                 wav_path = None  # 没有录音数据就跳过
         except Exception as e:
             self._chat_display.add_system_message(f"WAV 导出失败: {e}")
@@ -2127,10 +2198,9 @@ class SpeechRecognitionApp(QWidget):
 
         # 导出完成反馈
         msg = f"会话已导出至{location_type}:\n{export_folder}"
+        msg += f"\n包含 {os.path.basename(txt_path)}、{os.path.basename(csv_path)}"
         if wav_path:
-            msg += f"\n包含 {os.path.basename(txt_path)} 和 {os.path.basename(wav_path)}"
-        else:
-            msg += f"\n包含 {os.path.basename(txt_path)}"
+            msg += f" 和 {os.path.basename(wav_path)}"
             
         self._chat_display.add_system_message(msg)
         QMessageBox.information(self, "导出成功", msg)
@@ -2303,3 +2373,6 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
+
+
+
