@@ -1454,10 +1454,6 @@ class SpeechRecognitionApp(QWidget):
         self._server_thread: Optional[ServerThread] = None
         self._start_server()
         
-        # USB设备监控
-        self._usb_monitor = USBDeviceMonitor()
-        self._usb_devices = []
-        self._selected_usb_device = None
         self.setFocusPolicy(Qt.StrongFocus)
         
         # 本地导出目录设置
@@ -1495,7 +1491,6 @@ class SpeechRecognitionApp(QWidget):
         
         # 启动时加载数据
         self._populate_session_list()
-        self._usb_monitor.start_monitoring()
         self._update_server_info()
         self._update_fullscreen_btn_text()
 
@@ -1622,16 +1617,6 @@ class SpeechRecognitionApp(QWidget):
         top_layout = QHBoxLayout()
         top_layout.addWidget(title_container)
         top_layout.addStretch(1)
-        
-        self._usb_combo = QComboBox()
-        self._usb_combo.setStyleSheet("""
-            QComboBox { border: 1px solid #E5E5EA; border-radius: 8px; padding: 6px; min-width: 150px; }
-            QComboBox::drop-down { border-left: 1px solid #E5E5EA; }
-        """)
-        self._usb_combo.setToolTip("选择要导出到的USB设备")
-        self._usb_combo.hide()
-        top_layout.addWidget(self._usb_combo)
-        top_layout.addSpacing(10)
         
         self._settings_btn = SettingsButton()
         top_layout.addWidget(self._settings_btn)
@@ -1821,10 +1806,6 @@ class SpeechRecognitionApp(QWidget):
         self._settings_btn.clicked.connect(self._open_settings_dialog)
         self._voiceprint_btn.clicked.connect(self._open_voiceprint_dialog)
         self._fullscreen_toggle_btn.clicked.connect(self._toggle_fullscreen_mode)
-        
-        # USB设备相关信号
-        self._usb_monitor.devices_updated.connect(self._on_usb_devices_updated)
-        self._usb_combo.currentIndexChanged.connect(self._on_usb_device_selected)
 
     def _open_voiceprint_dialog(self):
         """打开医生声纹录制对话框"""
@@ -2087,13 +2068,23 @@ class SpeechRecognitionApp(QWidget):
             QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。")
             return
         
-        # 确定导出路径
-        if self._selected_usb_device:
-            target_dir = self._selected_usb_device["path"]
-            location_type = "USB设备"
-        else:
-            target_dir = self._local_export_dir
-            location_type = "本地目录"
+        
+        target_dir = self._local_export_dir
+        location_type = "本地目录"
+
+        try:
+            import pyudev
+            context = pyudev.Context()
+            for device in context.list_devices(subsystem='block', ID_BUS='usb'):
+                if device.get('DEVTYPE') == 'disk':
+                    mount_point = self._get_linux_mount_point(device.device_node)
+                    if mount_point:
+                        target_dir = mount_point
+                        location_type = "USB设备"
+                        break  # 只取第一个USB设备
+        except Exception as e:
+            print(f"检测USB设备失败: {e}")
+    
         
         # 确保目录存在
         if not os.path.exists(target_dir):
@@ -2205,6 +2196,24 @@ class SpeechRecognitionApp(QWidget):
         self._chat_display.add_system_message(msg)
         QMessageBox.information(self, "导出成功", msg)
 
+    def _get_linux_mount_point(self, device_node):
+        """获取Linux设备的挂载点"""
+        try:
+            with open('/proc/mounts', 'r') as f:
+                for line in f:
+                    parts = line.strip().split()
+                    if parts[0] == device_node:
+                        return parts[1]
+            # 检查分区
+            with open('/proc/mounts', 'r') as f:
+                for line in f:
+                    parts = line.strip().split()
+                    if parts[0].startswith(device_node):
+                        return parts[1]
+        except Exception as e:
+            print(f"获取挂载点失败: {e}")
+        return None
+    
     def _open_settings_dialog(self):
         """打开本地导出目录设置对话框"""
         dialog = LocalExportDirDialog(self._local_export_dir, self)
@@ -2221,44 +2230,6 @@ class SpeechRecognitionApp(QWidget):
                         self._update_status(f"本地导出目录已创建并设置为: {new_dir}")
                     except Exception as e:
                         QMessageBox.critical(self, "错误", f"无法创建目录: {e}")
-
-    # --- USB设备相关方法 ---
-    def _on_usb_devices_updated(self, devices: list):
-        self._usb_devices = devices
-        if QThread.currentThread() != self.thread():
-            QTimer.singleShot(0, lambda: self._update_usb_combo(devices))
-        else:
-            self._update_usb_combo(devices)
-    
-    def _update_usb_combo(self, devices: list):
-        current_index = self._usb_combo.currentIndex()
-        current_device_id = None
-        if current_index >= 0 and len(self._usb_devices) > 0:
-            current_device_id = self._usb_combo.itemData(current_index)
-        
-        self._usb_combo.clear()
-        if not devices:
-            self._usb_combo.hide()
-            self._selected_usb_device = None
-        else:
-            self._usb_combo.show()
-            for i, device in enumerate(devices):
-                self._usb_combo.addItem(device["name"], i)
-            if current_device_id is not None and 0 <= current_device_id < len(devices):
-                self._usb_combo.setCurrentIndex(current_device_id)
-                self._selected_usb_device = devices[current_device_id]
-            else:
-                self._usb_combo.setCurrentIndex(0)
-                self._selected_usb_device = devices[0]
-        
-        self._update_control_buttons_state()
-    
-    def _on_usb_device_selected(self, index: int):
-        if 0 <= index < len(self._usb_devices):
-            self._selected_usb_device = self._usb_devices[index]
-            self._update_control_buttons_state()
-        else:
-            self._selected_usb_device = None
 
     # --- 中间结果计时器处理 ---
     def _handle_interim_timer(self, text: str, role_id: int):
@@ -2348,7 +2319,6 @@ class SpeechRecognitionApp(QWidget):
             self._stop_recognition()
             time.sleep(0.5)
         
-        self._usb_monitor.stop_monitoring()
         self._stop_server()
         event.accept()
 
