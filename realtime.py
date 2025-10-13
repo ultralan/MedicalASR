@@ -2256,25 +2256,54 @@ class SpeechRecognitionApp(QWidget):
         except Exception as e:
             self._chat_display.add_system_message(f"CSV 导出失败: {e}")
             return
-
-        # 导出高质量WAV音频文件（不包含声纹部分）
+        
+        # 导出WAV音频文件
         wav_path = os.path.join(export_folder, f"{self._current_session_id}.wav")
         try:
-            if hasattr(self, '_export_audio_data') and self._export_audio_data:
-                # 将高质量音频数据写入WAV文件
-                with wave.open(wav_path, 'wb') as wf:
-                    wf.setnchannels(EXPORT_CHANNELS)
-                    wf.setsampwidth(pyaudio.get_sample_size(EXPORT_FORMAT))
-                    wf.setframerate(EXPORT_SAMPLE_RATE)
-                    wf.writeframes(self._export_audio_data)
+            # 从会话对应的音频文件中读取数据
+            session_audio_path = self.session_manager.get_audio_path(self._current_session_id)
+            if os.path.exists(session_audio_path):
+                # 读取会话音频文件
+                with wave.open(session_audio_path, 'rb') as rf:
+                    frames = rf.readframes(rf.getnframes())
                 
-                self._chat_display.add_system_message(f"高质量音频文件已保存: {wav_path}")
+                # 写入导出目录的WAV文件
+                with wave.open(wav_path, 'wb') as wf:
+                    wf.setnchannels(CHANNELS)
+                    wf.setsampwidth(pyaudio.get_sample_size(AUDIO_FORMAT))
+                    wf.setframerate(SAMPLE_RATE)
+                    wf.writeframes(frames)
+                
+                self._chat_display.add_system_message(f"音频文件已保存: {wav_path}")
             else:
-                self._chat_display.add_system_message("没有找到高质量录音数据，跳过WAV导出")
+                self._chat_display.add_system_message("没有找到录音数据，跳过WAV导出")
                 wav_path = None  # 没有录音数据就跳过
         except Exception as e:
-            self._chat_display.add_system_message(f"高质量WAV 导出失败: {e}")
+            self._chat_display.add_system_message(f"WAV 导出失败: {e}")
             wav_path = None
+
+        # 导出完成反馈
+        msg = f"会话已导出至{location_type}:\n{export_folder}"
+        msg += f"\n包含 {os.path.basename(txt_path)}、{os.path.basename(csv_path)}"
+        if wav_path:
+            msg += f" 和 {os.path.basename(wav_path)}"
+            
+        self._chat_display.add_system_message(msg)
+        QMessageBox.information(self, "导出成功", msg)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
         # 导出完成反馈
         msg = f"会话已导出至{location_type}:\n{export_folder}"
