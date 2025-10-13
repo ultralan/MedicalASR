@@ -92,8 +92,8 @@ VOICEPRINT_MAX_DURATION = 30  # 最长录制时长（秒）
 # 导出音频参数
 EXPORT_SAMPLE_RATE = 44100  # 提升导出音频采样率
 EXPORT_CHANNELS = 2
-EXPORT_FORMAT = pyaudio.paInt16
-EXPORT_CHUNK_SIZE = 1024  # 适合44.1kHz的块大小
+EXPORT_FORMAT = pyaudio.paFloat32
+EXPORT_CHUNK_SIZE = 2048  # 适合44.1kHz的块大小
 
 
 # 医生声纹录制对话框
