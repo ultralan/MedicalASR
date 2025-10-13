@@ -20,7 +20,7 @@ import pyudev
 import netifaces
 import wave
 import tempfile
-import csv  # 新增CSV支持
+import shutil  # 新增：用于文件复制
 
 from PyQt5.QtWidgets import (
     QApplication,
@@ -42,8 +42,7 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QFormLayout,
     QTextEdit,
-    QProgressBar,
-    QRadioButton  # 新增单选按钮支持
+    QProgressBar
 )
 from PyQt5.QtCore import (
     pyqtSignal,
@@ -59,6 +58,7 @@ from PyQt5.QtGui import QFont, QFontMetrics, QIcon
 import numpy as np
 import pyaudio
 import pyqtgraph as pg
+import csv  # 新增：用于CSV导出
 
 from xfyunsdkspeech.rtasr_client import RtasrClient, RtasrCallback
 from dotenv import load_dotenv
@@ -71,7 +71,6 @@ load_dotenv()
 APP_ID = os.getenv('APP_ID')
 API_KEY = os.getenv('API_KEY')
 SESSIONS_DIR = "sessions" 
-AUDIO_CACHE_DIR = os.path.join(SESSIONS_DIR, "audio_cache")  # 新增音频缓存目录
 DEFAULT_LOCAL_EXPORT_DIR = os.path.expanduser("records")
 VOICEPRINT_DIR = "voiceprints"  # 声纹文件存储目录
 
@@ -90,6 +89,40 @@ VOICEPRINT_SAMPLE_RATE = 16000
 VOICEPRINT_CHANNELS = 1
 VOICEPRINT_CHUNK = 1024
 VOICEPRINT_MAX_DURATION = 30  # 最长录制时长（秒）
+
+
+# 新增：导出格式选择对话框
+class ExportFormatDialog(QDialog):
+    """用于选择导出格式的对话框"""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("选择导出格式")
+        self.setMinimumWidth(300)
+        
+        layout = QVBoxLayout(self)
+        
+        format_label = QLabel("请选择导出的文本格式：")
+        layout.addWidget(format_label)
+        
+        self.format_combo = QComboBox()
+        self.format_combo.addItem("TXT 文件 (.txt)", "txt")
+        self.format_combo.addItem("CSV 文件 (.csv)", "csv")
+        layout.addWidget(self.format_combo)
+        
+        # 按钮布局
+        btn_layout = QHBoxLayout()
+        self.ok_btn = QPushButton("确定")
+        self.cancel_btn = QPushButton("取消")
+        
+        self.ok_btn.clicked.connect(self.accept)
+        self.cancel_btn.clicked.connect(self.reject)
+        
+        btn_layout.addWidget(self.ok_btn)
+        btn_layout.addWidget(self.cancel_btn)
+        layout.addLayout(btn_layout)
+    
+    def get_selected_format(self):
+        return self.format_combo.currentData()
 
 
 # 医生声纹录制对话框
@@ -534,29 +567,18 @@ class SystemInfo:
             return "127.0.0.1"
 
 
-# 会话文件管理器 - 增加音频缓存功能
+# 会话文件管理器 - 改进版，增加音频路径管理
 class SessionManager:
-    """负责所有会话文件的读写操作，包括音频缓存"""
+    """负责所有会话文件的读写操作，包括音频文件管理"""
     def __init__(self, directory: str):
         self.directory = directory
-        self.audio_cache_dir = AUDIO_CACHE_DIR
-        
-        # 确保会话目录和音频缓存目录存在
         if not os.path.exists(self.directory):
             os.makedirs(self.directory)
             print(f"创建会话目录: {self.directory}")
-            
-        if not os.path.exists(self.audio_cache_dir):
-            os.makedirs(self.audio_cache_dir)
-            print(f"创建音频缓存目录: {self.audio_cache_dir}")
 
     def get_session_path(self, session_id: str) -> str:
         """根据会话ID获取完整文件路径"""
         return os.path.join(self.directory, f"{session_id}.json")
-    
-    def get_audio_cache_path(self, session_id: str) -> str:
-        """获取音频缓存文件路径"""
-        return os.path.join(self.audio_cache_dir, f"{session_id}.pcm")
 
     def list_sessions(self) -> List[Dict]:
         """扫描目录，返回所有会话的摘要列表"""
@@ -568,28 +590,29 @@ class SessionManager:
                 try:
                     with open(session_path, 'r', encoding='utf-8') as f:
                         data = json.load(f)
-                        # 检查是否有对应的音频文件
-                        has_audio = os.path.exists(self.get_audio_cache_path(session_id))
                         sessions.append({
                             "session_id": data.get("session_id", session_id),
-                            "created_at": data.get("created_at", "未知时间"),
-                            "has_audio": has_audio  # 新增：标记是否有音频数据
+                            "created_at": data.get("created_at", "未知时间")
                         })
                 except Exception as e:
                     print(f"加载会话失败 {filename}: {e}")
         return sessions
 
     def create_session(self) -> Dict:
-        """创建一个新的空会话文件"""
+        """创建一个新的空会话文件，包含音频文件路径"""
         now = datetime.datetime.now()
         session_id = now.strftime("session_%Y%m%d_%H%M%S")
         created_at = now.strftime("%Y-%m-%d %H:%M:%S")
+        
+        # 创建会话音频文件路径
+        audio_path = os.path.join(self.directory, f"{session_id}.wav")
         
         session_data = {
             "session_id": session_id,
             "created_at": created_at,
             "records": [],
-            "has_doctor_voiceprint": False  # 标记是否包含医生声纹
+            "has_doctor_voiceprint": False,  # 标记是否包含医生声纹
+            "audio_path": audio_path  # 新增：音频文件路径
         }
         
         session_path = self.get_session_path(session_id)
@@ -612,18 +635,21 @@ class SessionManager:
             return None
 
     def delete_session(self, session_id: str) -> None:
-        """删除一个会话文件，包括音频缓存"""
+        """删除一个会话文件，包括关联的音频文件"""
         # 删除会话数据文件
         session_path = self.get_session_path(session_id)
         if os.path.exists(session_path):
             os.remove(session_path)
             print(f"删除会话数据: {session_id}")
-            
-        # 删除音频缓存文件
-        audio_path = self.get_audio_cache_path(session_id)
-        if os.path.exists(audio_path):
-            os.remove(audio_path)
-            print(f"删除会话音频缓存: {session_id}")
+        
+        # 删除关联的音频文件
+        session_data = self.load_session(session_id)
+        if session_data and "audio_path" in session_data and os.path.exists(session_data["audio_path"]):
+            try:
+                os.remove(session_data["audio_path"])
+                print(f"删除会话音频: {session_data['audio_path']}")
+            except Exception as e:
+                print(f"删除音频文件失败: {e}")
 
     def add_record_to_session(self, session_id: str, record: Dict) -> None:
         """向指定会话追加一条记录并保存"""
@@ -636,29 +662,6 @@ class SessionManager:
                     json.dump(session_data, f, ensure_ascii=False, indent=4)
             except Exception as e:
                 print(f"追加记录到 {session_id} 失败: {e}")
-    
-    def save_audio_data(self, session_id: str, audio_data: bytes) -> None:
-        """保存音频数据到缓存文件"""
-        audio_path = self.get_audio_cache_path(session_id)
-        try:
-            with open(audio_path, 'wb') as f:
-                f.write(audio_data)
-            print(f"已保存音频数据到: {audio_path}")
-        except Exception as e:
-            print(f"保存音频数据失败 {session_id}: {e}")
-    
-    def load_audio_data(self, session_id: str) -> bytes:
-        """从缓存文件加载音频数据"""
-        audio_path = self.get_audio_cache_path(session_id)
-        if not os.path.exists(audio_path):
-            return b''
-            
-        try:
-            with open(audio_path, 'rb') as f:
-                return f.read()
-        except Exception as e:
-            print(f"加载音频数据失败 {session_id}: {e}")
-            return b''
     
     def mark_voiceprint_sent(self, session_id: str) -> None:
         """标记会话已发送医生声纹"""
@@ -790,60 +793,6 @@ class LocalExportDirDialog(QDialog):
     
     def get_selected_dir(self):
         return self.dir_edit.text()
-
-
-# 新增：文件格式选择对话框
-class ExportFormatDialog(QDialog):
-    """用于选择导出文件格式的对话框"""
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("选择导出格式")
-        self.setFixedSize(300, 150)
-        self.setModal(True)
-        
-        # 默认选择TXT格式
-        self.format = "txt"
-        
-        layout = QVBoxLayout(self)
-        layout.setSpacing(15)
-        layout.setContentsMargins(20, 20, 20, 20)
-        
-        # 说明文字
-        desc_label = QLabel("请选择导出的文本文件格式：")
-        desc_label.setStyleSheet("font-size: 14px; color: #1D1D1F;")
-        layout.addWidget(desc_label)
-        
-        # 单选按钮布局
-        radio_layout = QVBoxLayout()
-        
-        self.txt_radio = QRadioButton("TXT 格式（适合阅读）")
-        self.txt_radio.setChecked(True)
-        self.txt_radio.toggled.connect(lambda: self.set_format("txt"))
-        
-        self.csv_radio = QRadioButton("CSV 格式（适合数据分析）")
-        self.csv_radio.toggled.connect(lambda: self.set_format("csv"))
-        
-        radio_layout.addWidget(self.txt_radio)
-        radio_layout.addWidget(self.csv_radio)
-        layout.addLayout(radio_layout)
-        
-        # 按钮布局
-        btn_layout = QHBoxLayout()
-        self.ok_btn = QPushButton("确定")
-        self.cancel_btn = QPushButton("取消")
-        
-        self.ok_btn.clicked.connect(self.accept)
-        self.cancel_btn.clicked.connect(self.reject)
-        
-        btn_layout.addWidget(self.ok_btn)
-        btn_layout.addWidget(self.cancel_btn)
-        layout.addLayout(btn_layout)
-    
-    def set_format(self, format):
-        self.format = format
-    
-    def get_selected_format(self):
-        return self.format
 
 
 class SignalEmitter(QObject):
@@ -1008,6 +957,8 @@ class AudioRecorder:
         self._voiceprint_sent = False  # 跟踪是否已发送声纹
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧，用于导出WAV
+        self._session_id = None  # 新增：当前会话ID
+        self.session_manager = None  # 新增：会话管理器引用
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
@@ -1017,13 +968,18 @@ class AudioRecorder:
         with self._lock:
             return b''.join(self._frames)
     
-    def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
+    # 改进：添加session_id和session_manager参数
+    def start(self, client: RtasrClient, listener: AsrListener, session_id: str, session_manager: SessionManager) -> Tuple[bool, str]:
         with self._lock:
             self._stream_closed_event.clear() # 重置事件
             if self._is_recording:
                 return False, "已经在录音中"
                 
             try:
+                # 保存会话信息
+                self._session_id = session_id
+                self.session_manager = session_manager
+                
                 # 重置状态变量
                 self._stop_event.clear()
                 self._stream_closed = False
@@ -1175,6 +1131,28 @@ class AudioRecorder:
                 self._thread.join(timeout=1.0)
             except Exception as e:
                 print(f"等待录音线程结束错误: {e}")
+
+        # 改进：保存录音到文件
+        if self._session_id and self.session_manager and self._frames:
+            session_data = self.session_manager.load_session(self._session_id)
+            if session_data and "audio_path" in session_data:
+                audio_path = session_data["audio_path"]
+                try:
+                    # 创建PyAudio实例获取样本宽度
+                    temp_pyaudio = pyaudio.PyAudio()
+                    sample_width = temp_pyaudio.get_sample_size(AUDIO_FORMAT)
+                    
+                    with wave.open(audio_path, 'wb') as wf:
+                        wf.setnchannels(CHANNELS)
+                        wf.setsampwidth(sample_width)
+                        wf.setframerate(SAMPLE_RATE)
+                        wf.writeframes(b''.join(self._frames))
+                    
+                    # 清理临时PyAudio实例
+                    temp_pyaudio.terminate()
+                    print(f"音频已保存到: {audio_path}")
+                except Exception as e:
+                    print(f"保存音频文件失败: {e}")
 
         # 清理音频资源
         self._cleanup_resources()
@@ -1897,14 +1875,12 @@ class SpeechRecognitionApp(QWidget):
         self._update_status(f"医生声纹已保存: {file_path}")
 
     def _populate_session_list(self) -> None:
-        """加载会话列表到UI，显示是否有音频数据"""
+        """加载会话列表到UI"""
         self._session_list_widget.blockSignals(True)
         self._session_list_widget.clear()
         sessions = self.session_manager.list_sessions()
         for session in sessions:
-            # 显示会话创建时间和是否有音频
-            audio_indicator = " [有音频]" if session["has_audio"] else " [无音频]"
-            item = QListWidgetItem(f"创建于: {session['created_at']}{audio_indicator}")
+            item = QListWidgetItem(f"创建于: {session['created_at']}")
             item.setData(Qt.UserRole, session['session_id'])
             self._session_list_widget.addItem(item)
         self._session_list_widget.blockSignals(False)
@@ -2073,7 +2049,8 @@ class SpeechRecognitionApp(QWidget):
         if not self._initialize_session():
             return
         
-        success, message = self._recorder.start(self._client, self._listener)
+        # 改进：传递session_id和session_manager
+        success, message = self._recorder.start(self._client, self._listener, self._current_session_id, self.session_manager)
         if success:
             self._is_recording = True
             self._session_operations_enabled = False
@@ -2088,7 +2065,7 @@ class SpeechRecognitionApp(QWidget):
             self._update_status(message)
 
     def _stop_recognition(self) -> None:
-        """停止录音识别，并将音频数据保存到缓存"""
+        """停止录音识别"""
         if not self._is_new_session:
             self._update_status("错误：仅新建会话允许录音操作")
             return
@@ -2102,29 +2079,16 @@ class SpeechRecognitionApp(QWidget):
         QTimer.singleShot(0, self._perform_stop)
 
     def _perform_stop(self) -> None:
-        """实际执行停止操作，并保存音频数据"""
+        """实际执行停止操作"""
         try:
             self._recorder.stop()
             self._chat_display.update_interim_display("")  # 清除中间显示
-            
-            # 关键修改：将音频数据保存到会话缓存
-            if self._current_session_id:
-                audio_data = self._recorder.get_recorded_frames()
-                if audio_data:
-                    self.session_manager.save_audio_data(self._current_session_id, audio_data)
-                    self._chat_display.add_system_message(f"音频数据已保存，可随时导出")
-                else:
-                    self._chat_display.add_system_message("未检测到有效音频数据")
-            
             self._client = None
             self._listener = None
             
             self._is_new_session = False
             self._session_operations_enabled = True
             self._signals.status_signal.emit("已停止录音，当前会话转为历史会话（不可再次录音）")
-            
-            # 刷新会话列表以显示音频状态
-            self._populate_session_list()
             
         except Exception as e:
             print(f"停止录音错误: {e}")
@@ -2147,233 +2111,259 @@ class SpeechRecognitionApp(QWidget):
             "text": text
         }
         self.session_manager.add_record_to_session(self._current_session_id, record)
-        print(f"记录已保存到 {self._current_session_id}: {timestamp} | {role_name} | {text}")
 
-    def _export_conversation(self) -> None:
-        """导出会话，包含文本文件（TXT或CSV）和WAV音频"""
-        if not self._current_session_id:
-            QMessageBox.warning(self, "提示", "请先选择一个要导出的会话。")
-            return
-        
-        # 新增：显示格式选择对话框
-        format_dialog = ExportFormatDialog(self)
-        if format_dialog.exec_() != QDialog.Accepted:
-            return  # 用户取消导出
-        export_format = format_dialog.get_selected_format()
-        
-        # 确定导出路径
-        if self._selected_usb_device:
-            target_dir = self._selected_usb_device["path"]
-            location_type = "USB设备"
+    def _on_recognition_start(self, data: dict) -> None:
+        """识别开始回调"""
+        self._update_status("语音识别已开始")
+        self._signals.thread_state_signal.emit(True)
+
+    def _on_sentence_end(self, text: str, role_id: int) -> None:
+        """句子结束回调"""
+        if self._current_session_id:
+            self._update_status(f"已识别: {text}")
+
+    def _on_result_change(self, text: str, seg_id: int) -> None:
+        """识别结果变化回调"""
+        self._update_status(f"识别中: {text[:30]}...")
+
+    def _on_recognition_complete(self, data: dict) -> None:
+        """识别完成回调"""
+        self._update_status("语音识别已完成")
+        self._is_processing_stop = True
+        QTimer.singleShot(0, self._perform_stop)
+
+    def _on_recognition_error(self, error: dict) -> None:
+        """识别错误回调"""
+        error_msg = f"识别错误: {error.get('message', '未知错误')} (代码: {error.get('code', -1)})"
+        self._update_status(error_msg)
+        self._chat_display.add_system_message(error_msg)
+        self._is_processing_stop = True
+        QTimer.singleShot(0, self._perform_stop)
+
+    def _on_interim_result(self) -> None:
+        """中间结果回调"""
+        pass
+
+    def _on_final_result(self) -> None:
+        """最终结果回调"""
+        pass
+
+    def _enable_controls_after_silence(self) -> None:
+        """静音后启用控件"""
+        self._session_operations_enabled = True
+        self._update_control_buttons_state()
+
+    def _update_status(self, message: str) -> None:
+        """更新状态显示"""
+        self._status_label.setText(message)
+        print(f"状态: {message}")
+
+    def _update_waveform(self, data: np.ndarray) -> None:
+        """更新波形图"""
+        if hasattr(self, '_waveform_line') and self._is_recording:
+            self._waveform_line.setData(data)
+
+    def _handle_interim_timer(self, text: str, role_id: int):
+        """处理中间结果计时器"""
+        if role_id == -1:
+            # 停止计时器
+            self._interim_timer.stop()
         else:
-            target_dir = self._local_export_dir
-            location_type = "本地目录"
-        
-        # 确保目录存在
-        if not os.path.exists(target_dir):
-            try:
-                os.makedirs(target_dir)
-            except Exception as e:
-                QMessageBox.critical(self, "错误", f"无法创建导出目录: {e}")
-                return
+            # 启动/重置计时器，缓存当前角色
+            self._current_interim_role = role_id
+            self._interim_timer.start()
 
-        session_data = self.session_manager.load_session(self._current_session_id)
-        if not session_data or not session_data.get("records"):
-            QMessageBox.information(self, "提示", "当前会话没有记录可导出。")
-            return
-
-        # 创建会话专属文件夹，确保所有文件在同一目录
-        export_folder = os.path.join(target_dir, self._current_session_id)
-        os.makedirs(export_folder, exist_ok=True)
-
-        # 根据选择的格式导出文本记录
-        file_ext = export_format.lower()
-        text_path = os.path.join(export_folder, f"{self._current_session_id}.{file_ext}")
-        
-        try:
-            if file_ext == "txt":
-                # TXT格式导出（适合阅读）
-                with open(text_path, 'w', encoding='utf-8') as f:
-                    f.write("=" * 50 + "\n")
-                    f.write(f"              医患对话记录\n")
-                    f.write(f"              会话ID: {session_data.get('session_id')}\n")
-                    f.write(f"              创建时间: {session_data.get('created_at')}\n")
-                    if session_data.get('has_doctor_voiceprint'):
-                        f.write(f"              包含医生声纹: 是\n")
-                    f.write("=" * 50 + "\n\n")
-
-                    for record in session_data["records"]:
-                        role_name = record.get("role", "系统")
-                        if "说话人" in role_name:
-                            try:
-                                role_id = int(role_name.replace("说话人", ""))
-                                role_name = "医生" if role_id == 1 else "患者"
-                            except:
-                                role_name = "患者"
-
-                        if "===" in record.get("text", ""):
-                            f.write(f"【系统】{record['text']}\n\n")
-                        else:
-                            f.write(f"[{record['timestamp']}]\n")
-                            f.write(f"{role_name}：{record['text']}\n\n")
-
-                    f.write("=" * 50 + "\n")
-                    f.write(f"              记录结束\n")
-                    f.write(f"              导出时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-                    f.write("=" * 50 + "\n")
-            elif file_ext == "csv":
-                # CSV格式导出（适合数据分析）
-                with open(text_path, 'w', encoding='utf-8', newline='') as f:
-                    writer = csv.writer(f)
-                    # 写入表头
-                    writer.writerow(["会话ID", "创建时间", "包含医生声纹", "", "", ""])
-                    writer.writerow([
-                        session_data.get('session_id'),
-                        session_data.get('created_at'),
-                        "是" if session_data.get('has_doctor_voiceprint') else "否",
-                        "", "", ""
-                    ])
-                    writer.writerow(["序号", "时间戳", "角色", "内容"])
-                    
-                    # 写入记录
-                    for i, record in enumerate(session_data["records"], 1):
-                        role_name = record.get("role", "系统")
-                        if "说话人" in role_name:
-                            try:
-                                role_id = int(role_name.replace("说话人", ""))
-                                role_name = "医生" if role_id == 1 else "患者"
-                            except:
-                                role_name = "患者"
-                        
-                        writer.writerow([
-                            i,
-                            record.get('timestamp'),
-                            role_name,
-                            record.get('text', "")
-                        ])
-        except Exception as e:
-            self._chat_display.add_system_message(f"{file_ext.upper()} 导出失败: {e}")
-            return
-
-        # 导出WAV音频文件，从缓存加载音频数据
-        wav_path = os.path.join(export_folder, f"{self._current_session_id}.wav")
-        try:
-            # 从缓存加载音频数据，而不是直接从录音器获取
-            pcm_data = self.session_manager.load_audio_data(self._current_session_id)
-            if pcm_data:
-                # 创建PyAudio实例获取样本宽度
-                temp_pyaudio = pyaudio.PyAudio()
-                sample_width = temp_pyaudio.get_sample_size(AUDIO_FORMAT)
-                
-                with wave.open(wav_path, 'wb') as wf:
-                    wf.setnchannels(CHANNELS)
-                    wf.setsampwidth(sample_width)  # 明确设置样本宽度
-                    wf.setframerate(SAMPLE_RATE)
-                    wf.writeframes(pcm_data)
-                
-                # 清理临时PyAudio实例
-                temp_pyaudio.terminate()
-                self._chat_display.add_system_message(f"音频文件已保存: {wav_path}")
-            else:
-                self._chat_display.add_system_message("没有录音数据可导出为WAV文件")
-                wav_path = None  # 没有录音数据就跳过
-        except Exception as e:
-            self._chat_display.add_system_message(f"WAV 导出失败: {e}")
-            wav_path = None
-
-        # 导出完成反馈
-        msg = f"会话已导出至{location_type}:\n{export_folder}"
-        if wav_path:
-            msg += f"\n包含 {os.path.basename(text_path)} 和 {os.path.basename(wav_path)}"
-        else:
-            msg += f"\n包含 {os.path.basename(text_path)}"
-            
-        self._chat_display.add_system_message(msg)
-        QMessageBox.information(self, "导出成功", msg)
+    def _on_interim_timeout(self):
+        """中间结果超时（2秒无更新），将中间结果转为正式结果"""
+        current_text = self._chat_display._interim_label.text()
+        if current_text.strip():
+            # 添加为正式消息
+            self._chat_display.add_message(current_text, self._current_interim_role)
+            # 保存到会话
+            timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+            self._add_conversation_record(current_text, self._current_interim_role, timestamp)
+            # 清空中间显示
+            self._chat_display.update_interim_display("")
 
     def _open_settings_dialog(self):
         """打开本地导出目录设置对话框"""
         dialog = LocalExportDirDialog(self._local_export_dir, self)
-        if dialog.exec_():
+        if dialog.exec_() == QDialog.Accepted:
             new_dir = dialog.get_selected_dir()
             if new_dir and new_dir != self._local_export_dir:
-                if os.path.isdir(new_dir) or os.path.exists(new_dir):
+                try:
+                    os.makedirs(new_dir, exist_ok=True)
                     self._local_export_dir = new_dir
                     self._update_status(f"本地导出目录已设置为: {new_dir}")
-                else:
-                    try:
-                        os.makedirs(new_dir)
-                        self._local_export_dir = new_dir
-                        self._update_status(f"本地导出目录已创建并设置为: {new_dir}")
-                    except Exception as e:
-                        QMessageBox.critical(self, "错误", f"无法创建目录: {e}")
+                except Exception as e:
+                    QMessageBox.critical(self, "错误", f"无法设置导出目录: {e}")
 
-    # --- USB设备相关方法 ---
     def _on_usb_devices_updated(self, devices: list):
+        """USB设备更新回调"""
         self._usb_devices = devices
-        if QThread.currentThread() != self.thread():
-            QTimer.singleShot(0, lambda: self._update_usb_combo(devices))
-        else:
-            self._update_usb_combo(devices)
-    
-    def _update_usb_combo(self, devices: list):
         current_index = self._usb_combo.currentIndex()
-        current_device_id = None
-        if current_index >= 0 and len(self._usb_devices) > 0:
-            current_device_id = self._usb_combo.itemData(current_index)
+        current_path = None
         
+        if current_index >= 0 and current_index < self._usb_combo.count():
+            current_path = self._usb_combo.itemData(current_index)
+        
+        self._usb_combo.blockSignals(True)
         self._usb_combo.clear()
-        if not devices:
-            self._usb_combo.hide()
-            self._selected_usb_device = None
-        else:
-            self._usb_combo.show()
-            for i, device in enumerate(devices):
-                self._usb_combo.addItem(device["name"], i)
-            if current_device_id is not None and 0 <= current_device_id < len(devices):
-                self._usb_combo.setCurrentIndex(current_device_id)
-                self._selected_usb_device = devices[current_device_id]
-            else:
-                self._usb_combo.setCurrentIndex(0)
-                self._selected_usb_device = devices[0]
+        self._usb_combo.addItem("选择USB设备（可选）", None)
         
-        self._update_control_buttons_state()
-    
+        for device in devices:
+            self._usb_combo.addItem(device["name"], device["path"])
+        
+        # 尝试恢复之前选择的设备
+        if current_path:
+            for i in range(self._usb_combo.count()):
+                if self._usb_combo.itemData(i) == current_path:
+                    self._usb_combo.setCurrentIndex(i)
+                    break
+        
+        self._usb_combo.blockSignals(False)
+        
+        # 只有存在USB设备时才显示下拉框
+        if devices:
+            self._usb_combo.show()
+        else:
+            self._usb_combo.hide()
+
     def _on_usb_device_selected(self, index: int):
-        if 0 <= index < len(self._usb_devices):
-            self._selected_usb_device = self._usb_devices[index]
-            self._update_control_buttons_state()
+        """USB设备选择变化"""
+        if index >= 0:
+            self._selected_usb_device = self._usb_combo.itemData(index)
         else:
             self._selected_usb_device = None
 
-    # --- 中间结果计时器处理 ---
-    def _handle_interim_timer(self, text: str, role_id: int):
-        if role_id == -1:  # 停止计时器（会话结束/片段结束）
-            self._interim_timer.stop()
-            self._current_interim_role = 1
-        else:  # 启动/重置计时器（新的中间结果）
-            if text.strip():
-                self._current_interim_role = role_id
-                self._interim_timer.stop()  # 先停止避免重复计时
-                self._interim_timer.start()  # 重启2秒
-
-    def _on_interim_timeout(self):
-        # 获取当前中间结果文本
-        interim_text = self._chat_display._interim_label.text().strip()
-        if not interim_text:
+    def _export_conversation(self):
+        """导出会话数据（文本+音频）"""
+        if not self._current_session_id:
+            QMessageBox.warning(self, "提示", "请先选择一个会话")
             return
         
-        # 1. 隐藏中间显示
-        self._chat_display.update_interim_display("")
-        # 2. 生成时间戳
-        current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-        # 3. 添加到对话界面
-        self._chat_display.add_message(interim_text, self._current_interim_role)
-        # 4. 保存到会话记录
-        self._add_conversation_record(interim_text, self._current_interim_role, current_time)
-        # 5. 触发最终结果信号
-        self._signals.final_result_signal.emit()
+        session_data = self.session_manager.load_session(self._current_session_id)
+        if not session_data:
+            QMessageBox.warning(self, "错误", "无法加载会话数据")
+            return
+        
+        # 询问用户导出格式
+        format_dialog = ExportFormatDialog(self)
+        if format_dialog.exec_() != QDialog.Accepted:
+            return
+        export_format = format_dialog.get_selected_format()
+        
+        # 准备导出路径
+        base_filename = f"会话_{session_data['created_at'].replace(':', '-').replace(' ', '_')}"
+        export_paths = []
+        
+        try:
+            # 1. 导出文本内容
+            text_content = []
+            for record in session_data["records"]:
+                text_content.append(f"[{record['timestamp']}] {record['role']}: {record['text']}")
+            
+            text_data = "\n".join(text_content)
+            
+            # 2. 导出到本地目录
+            local_text_path = os.path.join(self._local_export_dir, f"{base_filename}.{export_format}")
+            with open(local_text_path, 'w', encoding='utf-8') as f:
+                if export_format == 'csv':
+                    # CSV格式：时间戳,角色,内容
+                    writer = csv.writer(f)
+                    writer.writerow(['时间戳', '角色', '内容'])
+                    for record in session_data["records"]:
+                        writer.writerow([record['timestamp'], record['role'], record['text']])
+                else:  # TXT格式
+                    f.write(text_data)
+            export_paths.append(f"本地目录: {local_text_path}")
+            
+            # 3. 导出音频文件（如果存在）
+            if "audio_path" in session_data and os.path.exists(session_data["audio_path"]):
+                audio_filename = f"{base_filename}.wav"
+                local_audio_path = os.path.join(self._local_export_dir, audio_filename)
+                
+                # 复制音频文件
+                shutil.copy2(session_data["audio_path"], local_audio_path)
+                export_paths.append(f"本地目录(音频): {local_audio_path}")
+            else:
+                QMessageBox.information(self, "提示", "会话没有关联的音频文件，仅导出文本内容")
+            
+            # 4. 导出到USB设备（如果已选择）
+            if self._selected_usb_device and os.path.exists(self._selected_usb_device):
+                # 文本导出
+                usb_text_path = os.path.join(self._selected_usb_device, f"{base_filename}.{export_format}")
+                with open(usb_text_path, 'w', encoding='utf-8') as f:
+                    if export_format == 'csv':
+                        writer = csv.writer(f)
+                        writer.writerow(['时间戳', '角色', '内容'])
+                        for record in session_data["records"]:
+                            writer.writerow([record['timestamp'], record['role'], record['text']])
+                    else:
+                        f.write(text_data)
+                export_paths.append(f"USB设备: {usb_text_path}")
+                
+                # 音频导出
+                if "audio_path" in session_data and os.path.exists(session_data["audio_path"]):
+                    usb_audio_path = os.path.join(self._selected_usb_device, audio_filename)
+                    shutil.copy2(session_data["audio_path"], usb_audio_path)
+                    export_paths.append(f"USB设备(音频): {usb_audio_path}")
+            
+            # 显示导出结果
+            QMessageBox.information(
+                self, "导出成功", 
+                f"会话已成功导出到以下位置:\n\n{chr(10).join(export_paths)}"
+            )
+            
+        except Exception as e:
+            QMessageBox.critical(self, "导出失败", f"导出会话时发生错误: {e}")
+            traceback.print_exc()
 
-    # --- result_type相关逻辑 ---
-    def _on_interim_result(self):
+    def closeEvent(self, event) -> None:
+        """窗口关闭事件"""
         if self._is_recording:
+            reply = QMessageBox.question(
+                self, "录音中", 
+                "当前正在录音，确定要关闭程序吗？",
+                QMessageBox.Yes | QMessageBox.No, 
+                QMessageBox.No
+            )
+            if reply != QMessageBox.Yes:
+                event.ignore()
+                return
+        
+        # 停止USB监控
+        self._usb_monitor.stop_monitoring()
+        
+        # 停止服务器
+        self._stop_server()
+        
+        event.accept()
+
+
+def main():
+    """主函数"""
+    # 确保必要目录存在
+    for dir_path in [SESSIONS_DIR, DEFAULT_LOCAL_EXPORT_DIR, VOICEPRINT_DIR]:
+        if not os.path.exists(dir_path):
+            os.makedirs(dir_path)
+    
+    # 解决中文显示问题
+    pg.setConfigOption('foreground', '#000000')
+    
+    app = QApplication(sys.argv)
+    app.setStyle('Fusion')  # 使用Fusion风格，跨平台一致性更好
+    
+    # 全局字体设置
+    font = QFont("微软雅黑", 10)
+    app.setFont(font)
+    
+    window = SpeechRecognitionApp()
+    window.show()
+    
+    sys.exit(app.exec_())
+
+
+if __name__ == "__main__":
+    main()
+    
