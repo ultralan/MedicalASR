@@ -1944,7 +1944,6 @@ class SpeechRecognitionApp(QWidget):
         
         # 辅助按钮
         self._export_btn.setEnabled(is_session_selected and not self._is_recording)
-        self._usb_combo.setEnabled(not self._is_recording)
         self._settings_btn.setEnabled(not self._is_recording)
         self._voiceprint_btn.setEnabled(not self._is_recording)
         self._fullscreen_toggle_btn.setEnabled(not self._is_recording)
