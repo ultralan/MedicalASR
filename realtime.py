@@ -926,8 +926,8 @@ class AsrListener(RtasrCallback):
 # 音频录制器 - 用于导出音频
 class ExportAudioRecorder:
     """专门用于导出高质量音频的录制器"""
-    def __init__(self):
-        self._pyaudio = None
+    def __init__(self, pyaudio_instance):
+        self._pyaudio = pyaudio_instance
         self._stream = None
         self._is_recording = False
         self._frames = []
@@ -1014,6 +1014,7 @@ class AudioRecorder:
         self._frames = []  # 存储录制的音频帧，用于导出WAV
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
         
+        self.export_recorder = ExportAudioRecorder(self._pyaudio)
         # 新增：用于导出音频的录制器
         self.export_recorder = ExportAudioRecorder()
 
@@ -1102,11 +1103,14 @@ class AudioRecorder:
                 # 检查流是否有效
                 if not self._stream_valid or self._stream_closed:
                     break
+
+                if self._stop_event.wait(0.01):  # 10ms检查一次
+                    break
                     
                 try:
                     # 检查流是否仍然有效
-                    if not self._stream or self._stream.is_stopped():
-                        break
+                    # if not self._stream or self._stream.is_stopped():
+                        # break
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
@@ -1174,54 +1178,61 @@ class AudioRecorder:
             if not self._is_recording or self._stop_event.is_set() or self._stream_closed:
                 return
                 
-            # 首先设置停止事件，通知所有线程
+            # 1. 发送停止信号，标记流为无效（阻止新的read）
             self._stop_event.set()
-            # 立即标记流为无效
             self._stream_valid = False
-            
-            # 先停止结果处理线程
+            print("已发送停止信号，等待线程退出...")
+    
+            # 2. 等待结果处理线程退出（延长超时到3秒）
             if self._result_thread and self._result_thread.is_alive():
-                try:
-                    # 等待结果线程结束
-                    self._result_thread.join(timeout=1.0)
-                except Exception as e:
-                    print(f"等待结果线程结束错误: {e}")
-
-            # 安全关闭音频流
+                self._result_thread.join(timeout=3.0)
+                if self._result_thread.is_alive():
+                    print("结果线程未退出，强制结束")
+    
+            # 3. 等待录音线程退出（延长超时到3秒）
+            if self._thread and self._thread.is_alive():
+                self._thread.join(timeout=3.0)
+                if self._thread.is_alive():
+                    print("录音线程未退出，强制结束")
+    
+            # 4. 停止导出音频录制（确保导出线程退出）
+            self.export_recorder.stop_recording()
+    
+            # 5. 关闭音频流（此时线程已退出，无访问冲突）
             self._close_audio_stream()
-            self._stream_closed_event.wait(timeout=1.0) # 等待流关闭
-
-        # 等待录音线程结束
-        if self._thread and self._thread.is_alive():
-            try:
-                self._thread.join(timeout=1.0)
-            except Exception as e:
-                print(f"等待录音线程结束错误: {e}")
-
-        # 停止导出音频录制
-        self.export_recorder.stop_recording()
-        
-        # 清理音频资源
-        self._cleanup_resources()
-        
-        with self._lock:
+            self._stream_closed_event.wait(timeout=3.0)
+    
+            # 6. 清理资源（仅终止1次PyAudio）
+            self._cleanup_resources()
+            
             self._is_recording = False
+            print("录音完全停止")
 
     def _close_audio_stream(self) -> None:
         """专门用于关闭音频流的方法，设置流关闭标志"""
         if self._stream and not self._stream_closed:
             try:
+                # 关闭主流
                 if not self._stream.is_stopped():
                     self._stream.stop_stream()
                 self._stream.close()
+                print("主音频流已关闭")
+                
+                # 关闭VoiceprintStream的实时流（关键修复）
+                if self._voiceprint_stream:
+                    rt_stream = self._voiceprint_stream.realtime_stream
+                    if rt_stream and not rt_stream.is_stopped():
+                        rt_stream.stop_stream()
+                    rt_stream.close()
+                    print("Voiceprint实时流已关闭")
+                    self._voiceprint_stream = None
+                    
             except Exception as e:
-                print(f"关闭音频流错误: {e}")
+                print(f"关闭流错误: {e}")
             finally:
-                self._stream_closed = True  # 标记流已关闭
-                self._stream_valid = False  # 标记流无效
+                self._stream_closed = True
                 self._stream = None
-                self._voiceprint_stream = None
-                self._stream_closed_event.set() # 设置事件
+                self._stream_closed_event.set()
                 
     def _cleanup_resources(self) -> None:
         """清理音频资源"""
