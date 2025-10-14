@@ -7,12 +7,9 @@ import traceback
 import os
 import pyaudio
 import numpy as np
-import faulthandler
 
 from xfyunsdkspeech.rtasr_client import RtasrClient, RtasrCallback
 from dotenv import load_dotenv
-
-faulthandler.enable()
 
 # 加载环境变量
 load_dotenv()
@@ -169,7 +166,7 @@ class AudioRecorder:
     def _record_loop(self):
         try:
             while not self._stop_event.is_set() and self._is_recording:
-                if not self._stream or self._stream.is_stopped():
+                if not self._stream or not self._stream.is_active():
                     break
                     
                 data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
@@ -202,20 +199,25 @@ class AudioRecorder:
         self._stop_event.set()
         self._is_recording = False
         
-        # 清理资源
-        if self._stream:
-            try:
-                self._stream.stop_stream()
-                self._stream.close()
-            except Exception as e:
-                print(f"关闭流错误: {e}")
-        
+        # 先等待录音线程结束
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.0)
             
+        # 再等待结果处理线程结束
         if self._result_thread and self._result_thread.is_alive():
             self._result_thread.join(timeout=1.0)
             
+        # 安全关闭音频流
+        if self._stream:
+            try:
+                if self._stream.is_active():
+                    self._stream.stop_stream()
+                self._stream.close()
+            except Exception as e:
+                print(f"关闭流错误: {e}")
+            finally:
+                self._stream = None
+        
         self._cleanup()
     
     def _cleanup(self):
@@ -227,7 +229,6 @@ class AudioRecorder:
         
         self._client = None
         self._listener = None
-        self._stream = None
         self._pyaudio = None
 
 def main():
