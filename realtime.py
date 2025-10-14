@@ -1188,14 +1188,14 @@ class AudioRecorder:
     
             # 2. 等待结果处理线程退出（延长超时到3秒）
             if self._result_thread and self._result_thread.is_alive():
-                self._result_thread.join(timeout=3.0)
+                self._result_thread.join(timeout=2.0)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
                     self._result_thread = None
     
             # 3. 等待录音线程退出（延长超时到3秒）
             if self._thread and self._thread.is_alive():
-                self._thread.join(timeout=3.0)
+                self._thread.join(timeout=2.0)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
                     self._thread = None
@@ -1206,7 +1206,7 @@ class AudioRecorder:
             # 5. 关闭音频流（此时线程已退出，无访问冲突）
             # self._close_audio_stream()
             QTimer.singleShot(0, self._close_audio_stream)
-            self._stream_closed_event.wait(timeout=3.0)
+            self._stream_closed_event.wait(timeout=2.0)
     
             # 6. 清理资源（仅终止1次PyAudio）
             self._cleanup_resources()
