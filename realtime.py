@@ -23,7 +23,6 @@ CHUNK_SIZE = 1280
 AUDIO_FORMAT = pyaudio.paInt16
 CHANNELS = 1
 SAMPLE_RATE = 16000
-WAVEFORM_BUFFER_SIZE = 2048
 AUDIO_SEND_INTERVAL = 0.04
 
 class AsrListener(RtasrCallback):
@@ -115,7 +114,7 @@ class AsrListener(RtasrCallback):
             traceback.print_exc()
 
 class AudioRecorder:
-    """音频录制器"""
+    """音频录制器，增加错误处理"""
     def __init__(self):
         self._is_recording = False
         self._pyaudio = None
@@ -126,7 +125,29 @@ class AudioRecorder:
         self._result_thread = None
         self._frames = []
         self._stop_event = threading.Event()
+        self._device_index = None  # 音频设备索引
         
+    def list_audio_devices(self):
+        """列出可用的音频输入设备"""
+        p = pyaudio.PyAudio()
+        info = p.get_host_api_info_by_index(0)
+        numdevices = info.get('deviceCount', 0)
+        
+        devices = []
+        print("\n可用的音频输入设备:")
+        for i in range(0, numdevices):
+            if (p.get_device_info_by_host_api_device_index(0, i).get('maxInputChannels')) > 0:
+                device_name = p.get_device_info_by_host_api_device_index(0, i).get('name')
+                devices.append((i, device_name))
+                print(f"  设备 {i}: {device_name}")
+        
+        p.terminate()
+        return devices
+    
+    def set_device(self, device_index):
+        """设置要使用的音频设备"""
+        self._device_index = device_index
+    
     def start(self, client: RtasrClient, listener: AsrListener) -> tuple[bool, str]:
         if self._is_recording:
             return False, "已经在录音中"
@@ -140,13 +161,28 @@ class AudioRecorder:
             
             # 初始化音频
             self._pyaudio = pyaudio.PyAudio()
-            self._stream = self._pyaudio.open(
-                format=AUDIO_FORMAT,
-                channels=CHANNELS,
-                rate=SAMPLE_RATE,
-                input=True,
-                frames_per_buffer=CHUNK_SIZE
-            )
+            
+            # 打开音频流，增加错误处理
+            stream_kwargs = {
+                'format': AUDIO_FORMAT,
+                'channels': CHANNELS,
+                'rate': SAMPLE_RATE,
+                'input': True,
+                'frames_per_buffer': CHUNK_SIZE,
+                'input_device_index': self._device_index
+            }
+            
+            try:
+                self._stream = self._pyaudio.open(** stream_kwargs)
+            except OSError as e:
+                return False, f"无法打开音频设备: {str(e)}. 尝试使用默认设备..."
+            
+            # 获取设备名称
+            if self._device_index is not None:
+                device_info = self._pyaudio.get_device_info_by_index(self._device_index)
+            else:
+                device_info = self._pyaudio.get_default_input_device_info()
+            device_name = device_info.get('name', '未知设备')
             
             # 启动录音和处理线程
             self._thread = threading.Thread(target=self._record_loop, daemon=True)
@@ -155,7 +191,6 @@ class AudioRecorder:
             self._result_thread = threading.Thread(target=self._process_results, daemon=True)
             self._result_thread.start()
             
-            device_name = self._pyaudio.get_default_input_device_info().get('name', '未知设备')
             return True, f"录音开始，使用设备: {device_name}"
             
         except Exception as e:
@@ -169,13 +204,20 @@ class AudioRecorder:
                 if not self._stream or self._stream.is_stopped():
                     break
                     
-                data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
-                self._frames.append(data)
+                try:
+                    # 读取音频数据，增加异常处理
+                    data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
+                    self._frames.append(data)
+                except OSError as e:
+                    print(f"\n音频读取错误: {e}")
+                    self.stop()
+                    break
                 
                 if self._stop_event.wait(AUDIO_SEND_INTERVAL):
                     break
         except Exception as e:
-            print(f"录音错误: {e}")
+            print(f"录音循环错误: {e}")
+            self.stop()
     
     def _process_results(self):
         if not self._client or not self._listener:
@@ -199,14 +241,20 @@ class AudioRecorder:
         self._stop_event.set()
         self._is_recording = False
         
-        # 清理资源
-        if self._stream:
-            try:
-                self._stream.stop_stream()
-                self._stream.close()
-            except Exception as e:
-                print(f"关闭流错误: {e}")
+        # 清理资源，增加保护
+        try:
+            if self._stream:
+                try:
+                    if not self._stream.is_stopped():
+                        self._stream.stop_stream()
+                    self._stream.close()
+                except Exception as e:
+                    print(f"关闭音频流错误: {e}")
+                self._stream = None
+        except Exception:
+            pass
         
+        # 等待线程结束
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.0)
             
@@ -216,28 +264,38 @@ class AudioRecorder:
         self._cleanup()
     
     def _cleanup(self):
-        if self._pyaudio:
-            try:
+        try:
+            if self._pyaudio:
                 self._pyaudio.terminate()
-            except Exception as e:
-                print(f"终止音频错误: {e}")
+                self._pyaudio = None
+        except Exception as e:
+            print(f"清理音频资源错误: {e}")
         
         self._client = None
         self._listener = None
-        self._stream = None
-        self._pyaudio = None
 
 def main():
-    # 检查配置
-    if not APP_ID or not API_KEY:
-        print("错误: 请在.env文件中配置APP_ID和API_KEY")
-        return
-    
-    # 初始化识别器
-    recorder = AudioRecorder()
-    listener = AsrListener()
-    
+    # 捕获所有异常，避免段错误导致的程序直接退出
     try:
+        # 检查配置
+        if not APP_ID or not API_KEY:
+            print("错误: 请在.env文件中配置APP_ID和API_KEY")
+            return
+        
+        # 初始化识别器
+        recorder = AudioRecorder()
+        listener = AsrListener()
+        
+        # 列出并选择音频设备
+        devices = recorder.list_audio_devices()
+        if devices:
+            try:
+                selected = input("请输入要使用的设备编号 (默认按回车): ")
+                if selected.strip().isdigit():
+                    recorder.set_device(int(selected.strip()))
+            except ValueError:
+                print("使用默认音频设备")
+        
         client = RtasrClient(
             app_id=APP_ID,
             api_key=API_KEY,
@@ -248,41 +306,56 @@ def main():
         )
         client.callback = listener
         
-        print("语音识别程序已启动")
+        print("\n语音识别程序已启动")
         print("输入 'start' 开始录音, 'stop' 停止录音, 'exit' 退出程序")
         
         while True:
-            command = input("> ").strip().lower()
-            
-            if command == 'start':
-                if not recorder._is_recording:
-                    success, msg = recorder.start(client, listener)
-                    print(msg)
-                else:
-                    print("已经在录音中")
+            try:
+                command = input("> ").strip().lower()
+                
+                if command == 'start':
+                    if not recorder._is_recording:
+                        success, msg = recorder.start(client, listener)
+                        print(msg)
+                    else:
+                        print("已经在录音中")
+                        
+                elif command == 'stop':
+                    if recorder._is_recording:
+                        recorder.stop()
+                        print("录音已停止")
+                    else:
+                        print("没有在录音")
+                        
+                elif command == 'exit':
+                    if recorder._is_recording:
+                        recorder.stop()
+                    print("程序已退出")
+                    break
                     
-            elif command == 'stop':
-                if recorder._is_recording:
-                    recorder.stop()
-                    print("录音已停止")
                 else:
-                    print("没有在录音")
+                    print("未知命令，请输入 'start', 'stop' 或 'exit'")
                     
-            elif command == 'exit':
+            except KeyboardInterrupt:
+                print("\n接收到中断信号")
                 if recorder._is_recording:
                     recorder.stop()
                 print("程序已退出")
                 break
-                
-            else:
-                print("未知命令，请输入 'start', 'stop' 或 'exit'")
+            except Exception as e:
+                print(f"命令处理错误: {e}")
+                traceback.print_exc()
                 
     except Exception as e:
         print(f"程序错误: {e}")
         traceback.print_exc()
     finally:
-        if recorder._is_recording:
-            recorder.stop()
+        try:
+            if 'recorder' in locals() and recorder._is_recording:
+                recorder.stop()
+        except:
+            pass
 
 if __name__ == '__main__':
     main()
+    
