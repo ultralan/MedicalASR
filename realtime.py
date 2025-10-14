@@ -1015,8 +1015,6 @@ class AudioRecorder:
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
         
         self.export_recorder = ExportAudioRecorder(self._pyaudio)
-        # 新增：用于导出音频的录制器
-        self.export_recorder = ExportAudioRecorder()
 
     def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
         self._data_callback = callback
