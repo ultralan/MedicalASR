@@ -92,7 +92,7 @@ VOICEPRINT_MAX_DURATION = 30  # 最长录制时长（秒）
 # 导出音频参数
 EXPORT_SAMPLE_RATE = 44100  # 提升导出音频采样率
 EXPORT_CHANNELS = 2
-EXPORT_FORMAT = pyaudio.paFloat32
+EXPORT_FORMAT = pyaudio.paInt32
 EXPORT_CHUNK_SIZE = 2048  # 适合44.1kHz的块大小
 
 
@@ -900,6 +900,7 @@ class AsrListener(RtasrCallback):
                     self._signals.interim_display_signal.emit(full_text)
                     # 启动/重置2秒计时器（传递当前文本和角色）
                     self._signals.interim_timer_signal.emit(full_text, current_role)
+                    self._signals.interim_result_signal.emit()
                 
                 # 2. 最终片段（result_type=0）和会话结束（result_type=2）：直接分配角色+保存记录
                 elif result_type in ("0", "2") and not self._segment_ended[seg_id]:
@@ -1569,7 +1570,7 @@ class SpeechRecognitionApp(QWidget):
         # 中间结果2秒计时器
         self._interim_timer = QTimer(self)
         self._interim_timer.setSingleShot(True)
-        self._interim_timer.setInterval(2000)  # 2秒超时
+        self._interim_timer.setInterval(4000)  # 2秒超时
         self._interim_timer.timeout.connect(self._on_interim_timeout)
         # 当前中间结果的角色缓存
         self._current_interim_role = 1
@@ -2281,29 +2282,6 @@ class SpeechRecognitionApp(QWidget):
         except Exception as e:
             self._chat_display.add_system_message(f"WAV 导出失败: {e}")
             wav_path = None
-
-        # 导出完成反馈
-        msg = f"会话已导出至{location_type}:\n{export_folder}"
-        msg += f"\n包含 {os.path.basename(txt_path)}、{os.path.basename(csv_path)}"
-        if wav_path:
-            msg += f" 和 {os.path.basename(wav_path)}"
-            
-        self._chat_display.add_system_message(msg)
-        QMessageBox.information(self, "导出成功", msg)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         # 导出完成反馈
         msg = f"会话已导出至{location_type}:\n{export_folder}"
