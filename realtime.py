@@ -1443,8 +1443,6 @@ class ChatDisplay(QScrollArea):
                 border-radius: 16px;
                 padding: 12px 20px;  /* 增大内边距 */
                 max-width: 80%;  /* 限制宽度避免过长 */
-                word-wrap: break-word;
-                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);  /* 添加阴影增加立体感 */
             }
         """)
         
