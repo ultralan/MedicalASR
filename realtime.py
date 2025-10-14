@@ -21,6 +21,7 @@ import netifaces
 import wave
 import tempfile
 import csv
+import faulthandler
 
 from PyQt5.QtWidgets import (
     QApplication,
@@ -64,6 +65,8 @@ from dotenv import load_dotenv
 import subprocess
 
 from server_module import ServerThread, PORT as SERVER_PORT
+
+faulthandler.enable()
 
 load_dotenv()
 
