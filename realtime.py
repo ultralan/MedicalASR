@@ -7,9 +7,12 @@ import traceback
 import os
 import pyaudio
 import numpy as np
+import faulthandler
 
 from xfyunsdkspeech.rtasr_client import RtasrClient, RtasrCallback
 from dotenv import load_dotenv
+
+faulthandler.enable()
 
 # 加载环境变量
 load_dotenv()
