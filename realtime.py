@@ -552,17 +552,22 @@ class SessionManager:
 
     def list_sessions(self) -> List[Dict]:
         """扫描目录，返回所有会话的摘要列表"""
+        """优化：限制加载的会话数量，避免内存占用过高"""
         sessions = []
-        for filename in sorted(os.listdir(self.directory), reverse=True):
+        # 只加载最近的100个会话
+        for filename in sorted(os.listdir(self.directory), reverse=True)[:100]:
             if filename.endswith(".json"):
                 session_id = filename[:-5]
                 session_path = self.get_session_path(session_id)
                 try:
+                    # 只加载基本信息，不加载完整记录
                     with open(session_path, 'r', encoding='utf-8') as f:
                         data = json.load(f)
                         sessions.append({
                             "session_id": data.get("session_id", session_id),
-                            "created_at": data.get("created_at", "未知时间")
+                            "created_at": data.get("created_at", "未知时间"),
+                            # 不加载完整records，减少内存占用
+                            "record_count": len(data.get("records", []))
                         })
                 except Exception as e:
                     print(f"加载会话失败 {filename}: {e}")
@@ -1186,18 +1191,21 @@ class AudioRecorder:
                 self._result_thread.join(timeout=3.0)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
+                    self._result_thread = None
     
             # 3. 等待录音线程退出（延长超时到3秒）
             if self._thread and self._thread.is_alive():
                 self._thread.join(timeout=3.0)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
+                    self._thread = None
     
             # 4. 停止导出音频录制（确保导出线程退出）
             self.export_recorder.stop_recording()
     
             # 5. 关闭音频流（此时线程已退出，无访问冲突）
-            self._close_audio_stream()
+            # self._close_audio_stream()
+            QTimer.singleShot(0, self._close_audio_stream)
             self._stream_closed_event.wait(timeout=3.0)
     
             # 6. 清理资源（仅终止1次PyAudio）
@@ -1244,11 +1252,22 @@ class AudioRecorder:
             self._close_audio_stream()
 
             if self._pyaudio:
-                try:
-                    self._pyaudio.terminate()
-                except Exception as e:
-                    print(f"终止PyAudio错误: {e}")
-                self._pyaudio = None
+                 try:
+                     # 先终止所有流
+                     for i in range(self._pyaudio.get_device_count()):
+                         try:
+                             self._pyaudio.closeStream(i)
+                         except:
+                             pass
+                     self._pyaudio.terminate()
+                 except Exception as e:
+                     print(f"终止PyAudio错误: {e}")
+                 self._pyaudio = None
+                 
+            # 清理音频帧缓存
+            self._frames = []
+            self._waveform_data = None
+             
         except Exception as e:
             print(f"清理资源错误: {e}")
 
@@ -1973,6 +1992,8 @@ class SpeechRecognitionApp(QWidget):
         self._last_selected_item = current_item
         if self._is_recording:
             self._stop_recognition()
+            QApplication.processEvents()
+            time.sleep(0.1)  # 短暂等待确保释放完成
 
         if not current_item:
             self._current_session_id = None
