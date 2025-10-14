@@ -7,9 +7,12 @@ import traceback
 import os
 import pyaudio
 import numpy as np
-
+import faulthandler
+import queue
 from xfyunsdkspeech.rtasr_client import RtasrClient, RtasrCallback
 from dotenv import load_dotenv
+
+faulthandler.enable()
 
 # 加载环境变量
 load_dotenv()
@@ -62,7 +65,7 @@ class AsrListener(RtasrCallback):
             # 处理识别结果
             if "cn" in data and "st" in data["cn"]:
                 cn_data = data["cn"]
-                result_type = cn_data["st"]["type"]  # 0=最终段,1=中间段,2=会话结束
+                result_type = str(cn_data["st"]["type"])  # 0=最终段,1=中间段,2=会话结束
                 seg_id = data.get("seg_id", self._current_idx + 1)
                 full_text = ""
                 current_rls = []
@@ -126,6 +129,8 @@ class AudioRecorder:
         self._frames = []
         self._stop_event = threading.Event()
         self._device_index = None  # 音频设备索引
+        self._audio_queue = queue.Queue()  # 队列用于安全地在不同线程间传递音频数据
+        self._audio_data_event = threading.Event()  # 事件用于通知有新的音频数据
         
     def list_audio_devices(self):
         """列出可用的音频输入设备"""
@@ -154,6 +159,7 @@ class AudioRecorder:
             
         try:
             self._stop_event.clear()
+            self._audio_queue.queue.clear()  # 清空队列
             self._frames = []
             self._client = client
             self._listener = listener
@@ -173,7 +179,7 @@ class AudioRecorder:
             }
             
             try:
-                self._stream = self._pyaudio.open(** stream_kwargs)
+                self._stream = self._pyaudio.open(**stream_kwargs)
             except OSError as e:
                 return False, f"无法打开音频设备: {str(e)}. 尝试使用默认设备..."
             
@@ -199,6 +205,7 @@ class AudioRecorder:
             return False, f"录音启动失败: {str(e)}"
     
     def _record_loop(self):
+        """录音循环 - 将音频数据放入队列"""
         try:
             while not self._stop_event.is_set() and self._is_recording:
                 if not self._stream or self._stream.is_stopped():
@@ -207,24 +214,43 @@ class AudioRecorder:
                 try:
                     # 读取音频数据，增加异常处理
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
-                    self._frames.append(data)
+                    # 将音频数据放入队列
+                    self._audio_queue.put(data)
+                    # 设置事件通知有新数据
+                    self._audio_data_event.set()
                 except OSError as e:
                     print(f"\n音频读取错误: {e}")
-                    self.stop()
                     break
                 
                 if self._stop_event.wait(AUDIO_SEND_INTERVAL):
                     break
         except Exception as e:
             print(f"录音循环错误: {e}")
-            self.stop()
+        finally:
+            # 发送结束信号
+            self._audio_queue.put(None)  # None 作为结束信号
+            self._audio_data_event.set()
     
     def _process_results(self):
+        """处理结果循环 - 从队列中获取音频数据并发送给ASR服务"""
         if not self._client or not self._listener:
             return
             
         try:
-            generator = self._client.stream(self._stream)
+            # 创建一个生成器函数，从队列中读取音频数据
+            def audio_generator():
+                while not self._stop_event.is_set():
+                    try:
+                        # 等待直到有数据可用
+                        data = self._audio_queue.get(timeout=1.0)
+                        if data is None:  # 结束信号
+                            break
+                        yield data
+                    except queue.Empty:
+                        continue
+            
+            # 使用生成器作为音频源
+            generator = self._client.stream(audio_generator())
             for result in generator:
                 if self._stop_event.is_set() or not self._is_recording:
                     break
@@ -233,15 +259,22 @@ class AudioRecorder:
         except Exception as e:
             if not self._stop_event.is_set():
                 print(f"处理结果错误: {e}")
+        finally:
+            # 通知ASR客户端停止接收数据
+            try:
+                self._client.close()
+            except:
+                pass
     
     def stop(self):
+        """停止录音并清理资源"""
         if not self._is_recording:
             return
             
         self._stop_event.set()
         self._is_recording = False
         
-        # 清理资源，增加保护
+        # 停止音频流
         try:
             if self._stream:
                 try:
@@ -254,16 +287,24 @@ class AudioRecorder:
         except Exception:
             pass
         
+        # 清空队列
+        try:
+            while True:
+                self._audio_queue.get_nowait()
+        except queue.Empty:
+            pass
+        
         # 等待线程结束
         if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.0)
+            self._thread.join(timeout=2.0)  # 增加超时时间
             
         if self._result_thread and self._result_thread.is_alive():
-            self._result_thread.join(timeout=1.0)
+            self._result_thread.join(timeout=2.0)  # 增加超时时间
             
         self._cleanup()
     
     def _cleanup(self):
+        """清理资源"""
         try:
             if self._pyaudio:
                 self._pyaudio.terminate()
@@ -275,6 +316,7 @@ class AudioRecorder:
         self._listener = None
 
 def main():
+    """主函数"""
     # 捕获所有异常，避免段错误导致的程序直接退出
     try:
         # 检查配置
@@ -351,11 +393,15 @@ def main():
         traceback.print_exc()
     finally:
         try:
-            if 'recorder' in locals() and recorder._is_recording:
-                recorder.stop()
+            # 确保在退出时停止录音
+            if 'recorder' in locals():
+                if recorder._is_recording:
+                    recorder.stop()
         except:
             pass
 
 if __name__ == '__main__':
     main()
-    
+
+
+
