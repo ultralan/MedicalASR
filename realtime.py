@@ -4,8 +4,6 @@ import time
 import json
 import datetime
 import socket
-import fcntl
-import struct
 from typing import (
     Callable,
     Dict,
@@ -17,9 +15,7 @@ from typing import (
 import traceback
 import os
 import pyudev
-import netifaces
 import wave
-import tempfile
 import csv
 import faulthandler
 
@@ -38,12 +34,9 @@ from PyQt5.QtWidgets import (
     QSplitter,
     QMessageBox,
     QListWidgetItem,
-    QComboBox,
     QDialog,
     QLineEdit,
     QFormLayout,
-    QTextEdit,
-    QProgressBar
 )
 from PyQt5.QtCore import (
     pyqtSignal,
@@ -52,9 +45,8 @@ from PyQt5.QtCore import (
     QSize,
     QThread,
     QTimer,
-    QPoint
 )
-from PyQt5.QtGui import QFont, QFontMetrics, QIcon
+from PyQt5.QtGui import QFont, QIcon
 
 import numpy as np
 import pyaudio
@@ -1232,7 +1224,7 @@ class AudioRecorder:
                 self._stream_closed_event.set() # 设置事件
                 
     def _cleanup_resources(self) -> None:
-        """安全清理音频资源"""
+        """清理音频资源"""
         try:
             # 先清理客户端相关资源
             self._client = None
