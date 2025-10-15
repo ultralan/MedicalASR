@@ -1104,19 +1104,19 @@ class AudioRecorder:
                 # 检查流是否有效
                 if not self._stream_valid or self._stream_closed:
                     break
-    
+
                 if self._stop_event.wait(0.01):  # 10ms检查一次
                     break
                     
                 try:
-                    # 读取音频数据
+                    # 检查流是否仍然有效
+                    # if not self._stream or self._stream.is_stopped():
+                        # break
+                        
+                    # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
                     self._frames.append(data)  # 缓存音频帧用于导出
                     
-                    # 发射音频数据信号，用于超时检测
-                    if self._signals:
-                        self._signals.audio_data_signal.emit(data)
-                        
                     # 只有实时音频才更新波形
                     if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
                         audio_data = np.frombuffer(data, dtype=np.int16)
@@ -1128,7 +1128,7 @@ class AudioRecorder:
                         
                         if self._data_callback:
                             self._data_callback(self._waveform_data.copy())
-                    
+                        
                     # 同步读取导出音频
                     export_chunk = self.export_recorder.read_audio_chunk()
                     if export_chunk is None:
@@ -1537,7 +1537,7 @@ class ChatDisplay(QScrollArea):
 
 # --- 主应用窗口 ---
 class SpeechRecognitionApp(QWidget):
-    """主应用窗口"""
+    """主应用窗口，修复全屏显示错位问题"""
     def __init__(self) -> None:
         super().__init__()
         # 核心组件
@@ -1579,13 +1579,6 @@ class SpeechRecognitionApp(QWidget):
         self._interim_timer.timeout.connect(self._on_interim_timeout)
         # 当前中间结果的角色缓存
         self._current_interim_role = 1
-
-        self._audio_timeout_timer = QTimer(self)
-        self._audio_timeout_timer.setSingleShot(True)
-        self._audio_timeout_timer.setInterval(int(UPLOAD_TIMEOUT * 1000))  # 15秒超时
-        self._audio_timeout_timer.timeout.connect(self._handle_audio_timeout)
-
-        self._signals.audio_data_signal.connect(self._on_audio_data_received)
         
         # 初始化UI
         self._init_ui()
@@ -1596,20 +1589,6 @@ class SpeechRecognitionApp(QWidget):
         self._populate_session_list()
         self._update_server_info()
         self._update_fullscreen_btn_text()
-    
-    def _on_audio_data_received(self, data: bytes):
-        """收到音频数据时重置超时计时器"""
-        if self._is_recording and not self._is_processing_stop:
-            # 如果计时器未运行或已超时，重新启动
-            if not self._audio_timeout_timer.isActive():
-                self._update_status(f"正在录音...")
-            self._audio_timeout_timer.start()
-
-    def _handle_audio_timeout(self):
-        """处理音频超时，自动停止录音"""
-        if self._is_recording and not self._is_processing_stop:
-            self._update_status(f"{UPLOAD_TIMEOUT}秒无音频输入，自动停止录音")
-            self._stop_recognition()
 
     def _start_server(self):
         """启动文件共享服务器线程"""
@@ -2463,3 +2442,4 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
+    
