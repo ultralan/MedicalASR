@@ -1016,6 +1016,8 @@ class AudioRecorder:
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
+        self._last_audio_send_time = time.time()  # 跟踪最后一次音频发送时间
+        self._audio_timeout = 15.0  # 15秒音频发送超时
         
         self.export_recorder = ExportAudioRecorder(self._pyaudio)
 
@@ -1112,6 +1114,11 @@ class AudioRecorder:
                     # 检查流是否仍然有效
                     # if not self._stream or self._stream.is_stopped():
                         # break
+                    current_time = time.time()
+                    if current_time - self._last_audio_send_time > self._audio_timeout:
+                        print(f"音频发送超时（{self._audio_timeout}秒），自动停止录音")
+                        QTimer.singleShot(0, self.stop)  # 在主线程中停止录音
+                        break
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
@@ -2113,6 +2120,11 @@ class SpeechRecognitionApp(QWidget):
         self._is_processing_stop = True
         self._stop_btn.setEnabled(False)
         self._start_btn.setEnabled(False)
+        # 检查是否是超时导致的停止
+        current_time = time.time()
+        if hasattr(self._recorder, '_last_audio_send_time') and \
+           current_time - self._recorder._last_audio_send_time > self._recorder._audio_timeout:
+            self._update_status(f"音频超时（{self._recorder._audio_timeout}秒未检测到音频），自动停止录音")
         QTimer.singleShot(0, self._perform_stop)
 
     def _perform_stop(self) -> None:
