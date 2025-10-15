@@ -799,6 +799,9 @@ class SignalEmitter(QObject):
     
     # 音频数据信号
     audio_data_signal = pyqtSignal(bytes)
+    
+    # 超时信号
+    timeout_signal = pyqtSignal()
 
 
 class AsrListener(RtasrCallback):
@@ -1016,8 +1019,7 @@ class AudioRecorder:
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
-        self._last_audio_send_time = time.time()  # 跟踪最后一次音频发送时间
-        self._audio_timeout = 15.0  # 15秒音频发送超时
+        self._timeout_timer = None  # 添加超时定时器
         
         self.export_recorder = ExportAudioRecorder(self._pyaudio)
 
@@ -1051,6 +1053,12 @@ class AudioRecorder:
                 self._listener = listener
                 self._is_recording = True
                 self._last_send_time = time.time()
+                
+                # 启动超时定时器
+                self._timeout_timer = QTimer()
+                self._timeout_timer.timeout.connect(self._on_timeout)
+                self._timeout_timer.setSingleShot(True)
+                self._timeout_timer.start(int(UPLOAD_TIMEOUT * 1000))  # 转换为毫秒
                 
                 # 启动导出音频录制器
                 success, msg = self.export_recorder.start_recording()
@@ -1100,6 +1108,12 @@ class AudioRecorder:
                 self._cleanup_resources()  # 发生错误时清理资源
                 return False, f"录音启动失败: {e}"
 
+    def _on_timeout(self):
+        """处理超时事件"""
+        print("音频发送超时！")
+        if self._signals:
+            self._signals.timeout_signal.emit()
+
     def _record_loop(self) -> None:
         try:
             while not self._stop_event.is_set() and self._is_recording:
@@ -1114,11 +1128,6 @@ class AudioRecorder:
                     # 检查流是否仍然有效
                     # if not self._stream or self._stream.is_stopped():
                         # break
-                    current_time = time.time()
-                    if current_time - self._last_audio_send_time > self._audio_timeout:
-                        print(f"音频发送超时（{self._audio_timeout}秒），自动停止录音")
-                        QTimer.singleShot(0, self.stop)  # 在主线程中停止录音
-                        break
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
@@ -1140,6 +1149,11 @@ class AudioRecorder:
                     export_chunk = self.export_recorder.read_audio_chunk()
                     if export_chunk is None:
                         print("导出音频录制已停止")
+                    
+                    # 更新最后发送时间并重置超时定时器
+                    self._last_send_time = time.time()
+                    if self._timeout_timer and not self._timeout_timer.isActive():
+                        self._timeout_timer.start(int(UPLOAD_TIMEOUT * 1000))
                     
                     # 检查是否需要停止
                     if self._stop_event.wait(AUDIO_SEND_INTERVAL):
@@ -1185,6 +1199,11 @@ class AudioRecorder:
         with self._lock:
             if not self._is_recording or self._stop_event.is_set() or self._stream_closed:
                 return
+                
+            # 停止超时定时器
+            if self._timeout_timer:
+                self._timeout_timer.stop()
+                self._timeout_timer = None
                 
             # 发送停止信号，标记流为无效（阻止新的read）
             self._stop_event.set()
@@ -1897,6 +1916,9 @@ class SpeechRecognitionApp(QWidget):
         self._signals.interim_display_signal.connect(self._chat_display.update_interim_display)
         self._signals.interim_timer_signal.connect(self._handle_interim_timer)
         
+        # 超时信号
+        self._signals.timeout_signal.connect(self._on_timeout)
+        
         # 会话管理信号
         self._new_session_btn.clicked.connect(self._create_new_session)
         self._delete_session_btn.clicked.connect(self._delete_selected_session)
@@ -1909,6 +1931,12 @@ class SpeechRecognitionApp(QWidget):
         self._settings_btn.clicked.connect(self._open_settings_dialog)
         self._voiceprint_btn.clicked.connect(self._open_voiceprint_dialog)
         self._fullscreen_toggle_btn.clicked.connect(self._toggle_fullscreen_mode)
+
+    def _on_timeout(self):
+        """处理超时事件"""
+        self._update_status("音频发送超时，已自动停止录音")
+        if self._is_recording:
+            self._stop_recognition()
 
     def _open_voiceprint_dialog(self):
         """打开医生声纹录制对话框"""
@@ -2120,11 +2148,6 @@ class SpeechRecognitionApp(QWidget):
         self._is_processing_stop = True
         self._stop_btn.setEnabled(False)
         self._start_btn.setEnabled(False)
-        # 检查是否是超时导致的停止
-        current_time = time.time()
-        if hasattr(self._recorder, '_last_audio_send_time') and \
-           current_time - self._recorder._last_audio_send_time > self._recorder._audio_timeout:
-            self._update_status(f"音频超时（{self._recorder._audio_timeout}秒未检测到音频），自动停止录音")
         QTimer.singleShot(0, self._perform_stop)
 
     def _perform_stop(self) -> None:
@@ -2454,3 +2477,6 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
+
+
+
