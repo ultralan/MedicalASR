@@ -1873,7 +1873,6 @@ class SpeechRecognitionApp(QWidget):
         # 核心识别信号
         self._signals.start_signal.connect(self._on_recognition_start)
         self._signals.end_signal.connect(self._on_sentence_end)
-        self._signals.change_signal.connect(self._on_result_change)
         self._signals.complete_signal.connect(self._on_recognition_complete)
         self._signals.error_signal.connect(self._on_recognition_error)
         self._signals.status_signal.connect(self._update_status)
