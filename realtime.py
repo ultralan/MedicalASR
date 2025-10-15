@@ -1183,6 +1183,8 @@ class AudioRecorder:
             self._stop_event.set()
             self._stream_valid = False
             print("已发送停止信号，等待线程退出...")
+            # 退出导出音频录制
+            self.export_recorder.stop_recording()
     
             # 等待结果处理线程退出（延长超时到3秒）
             if self._result_thread and self._result_thread.is_alive():
@@ -1195,9 +1197,6 @@ class AudioRecorder:
                 self._thread.join(timeout=3.0)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
-    
-            # 停止导出音频录制（确保导出线程退出）
-            self.export_recorder.stop_recording()
     
             # 关闭音频流（此时线程已退出，无访问冲突）
             self._close_audio_stream()
@@ -1323,7 +1322,12 @@ class VoiceprintStream:
         self.realtime_stream.stop_stream()
     
     def close(self):
-        self.realtime_stream.close()
+        try:
+            if self.realtime_stream and not self.realtime_stream.is_stopped():
+                self.realtime_stream.stop_stream()
+            self.realtime_stream.close()
+        except Exception as e:
+            print(f"VoiceprintStream关闭错误: {e}")
 
 
 # --- UI 组件类 ---
