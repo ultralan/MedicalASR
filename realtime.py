@@ -813,7 +813,9 @@ class AsrListener(RtasrCallback):
         self._last_valid_rl = 1  # 最后一次非0 RL（初始为医生1）
         self._last_rl_update_time = time.time()  # 最后一次RL变化时间
         self._interim_text = ""  # 中间结果文本缓存
-
+        self._pending_text = ""  # 待确认的文本缓存
+        self._pending_role = 1  # 待确认的角色
+        
     def chunk(self, chunk: str, **kwargs) -> None:
         try:
             if not chunk or not isinstance(chunk, str):
@@ -842,6 +844,8 @@ class AsrListener(RtasrCallback):
                 self._last_valid_rl = 1
                 self._last_rl_update_time = time.time()
                 self._interim_text = ""
+                self._pending_text = ""
+                self._pending_role = 1
                 # 停止计时器和中间显示
                 self._signals.interim_display_signal.emit("")
                 self._signals.interim_timer_signal.emit("", -1)
@@ -882,37 +886,61 @@ class AsrListener(RtasrCallback):
                 
                 # RL角色判断
                 current_role = self._last_valid_rl  # 沿用最后一次有效RL
+                role_changed = False
                 for rl in current_rls:
                     if rl != 0:  # 非0 RL视为角色切换
                         current_role = rl
                         self._last_valid_rl = rl
                         self._last_rl_update_time = time.time()  # 更新RL变化时间
+                        role_changed = True
                         break  # 取第一个非0 RL作为当前角色
                 
                 current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 
-                # 中间结果（result_type=1）：居中显示+启动计时器
+                # 中间结果（result_type=1）：持续更新中间结果显示气泡
                 if result_type == "1":
-                    self._interim_text = full_text  # 更新中间结果缓存
+                    # 持续更新中间结果缓存
+                    self._interim_text = full_text
+                    self._pending_text = full_text
+                    self._pending_role = current_role
+                    
                     # 发送中间结果显示信号（居中）
                     self._signals.interim_display_signal.emit(full_text)
+                    
                     # 启动/重置2秒计时器（传递当前文本和角色）
                     self._signals.interim_timer_signal.emit(full_text, current_role)
                     self._signals.interim_result_signal.emit()
                 
-                # 最终结果（result_type=0）和会话结束（result_type=2）：直接分配角色+保存记录
-                elif result_type in ("0", "2") and not self._segment_ended[seg_id]:
+                # 最终结果（result_type=0）：根据RL值处理消息
+                elif result_type == "0" and not self._segment_ended[seg_id]:
                     # 停止中间显示和计时器
                     self._signals.interim_display_signal.emit("")
                     self._signals.interim_timer_signal.emit("", -1)
+                    
                     # 标记片段结束
                     self._segment_ended[seg_id] = True
                     self._cache[seg_id] = (full_text, current_role)
                     self._current_idx = seg_id
-                    # 发送最终结果信号
-                    self._signals.end_signal.emit(full_text, current_role)
-                    self._signals.new_message_signal.emit(full_text, current_role, current_time)
+                    
+                    # 确定最终使用的角色
+                    final_role = current_role
+                    if current_role == 0:  # 如果当前RL为0
+                        # 检查2秒内是否有有效的角色信息
+                        time_diff = time.time() - self._last_rl_update_time
+                        if time_diff <= 2:
+                            final_role = self._last_valid_rl
+                        else:
+                            final_role = 1  # 默认角色
+                    
+                    # 发送最终结果信号，使用确定的角色
+                    self._signals.end_signal.emit(full_text, final_role)
+                    self._signals.new_message_signal.emit(full_text, final_role, current_time)
                     self._signals.final_result_signal.emit()
+                    
+                    # 更新最后有效的角色
+                    if final_role != 0:
+                        self._last_valid_rl = final_role
+                        self._last_rl_update_time = time.time()
                 
                 # 会话结束（result_type=2）：清理状态
                 if result_type == "2":
