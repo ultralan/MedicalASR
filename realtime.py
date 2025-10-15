@@ -813,9 +813,7 @@ class AsrListener(RtasrCallback):
         self._last_valid_rl = 1  # 最后一次非0 RL（初始为医生1）
         self._last_rl_update_time = time.time()  # 最后一次RL变化时间
         self._interim_text = ""  # 中间结果文本缓存
-        self._pending_text = ""  # 待确认的文本缓存
-        self._pending_role = 1  # 待确认的角色
-        
+
     def chunk(self, chunk: str, **kwargs) -> None:
         try:
             if not chunk or not isinstance(chunk, str):
@@ -844,8 +842,6 @@ class AsrListener(RtasrCallback):
                 self._last_valid_rl = 1
                 self._last_rl_update_time = time.time()
                 self._interim_text = ""
-                self._pending_text = ""
-                self._pending_role = 1
                 # 停止计时器和中间显示
                 self._signals.interim_display_signal.emit("")
                 self._signals.interim_timer_signal.emit("", -1)
@@ -886,61 +882,37 @@ class AsrListener(RtasrCallback):
                 
                 # RL角色判断
                 current_role = self._last_valid_rl  # 沿用最后一次有效RL
-                role_changed = False
                 for rl in current_rls:
                     if rl != 0:  # 非0 RL视为角色切换
                         current_role = rl
                         self._last_valid_rl = rl
                         self._last_rl_update_time = time.time()  # 更新RL变化时间
-                        role_changed = True
                         break  # 取第一个非0 RL作为当前角色
                 
                 current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
                 
-                # 中间结果（result_type=1）：持续更新中间结果显示气泡
+                # 中间结果（result_type=1）：居中显示+启动计时器
                 if result_type == "1":
-                    # 持续更新中间结果缓存
-                    self._interim_text = full_text
-                    self._pending_text = full_text
-                    self._pending_role = current_role
-                    
+                    self._interim_text = full_text  # 更新中间结果缓存
                     # 发送中间结果显示信号（居中）
                     self._signals.interim_display_signal.emit(full_text)
-                    
                     # 启动/重置2秒计时器（传递当前文本和角色）
                     self._signals.interim_timer_signal.emit(full_text, current_role)
                     self._signals.interim_result_signal.emit()
                 
-                # 最终结果（result_type=0）：根据RL值处理消息
-                elif result_type == "0" and not self._segment_ended[seg_id]:
+                # 最终结果（result_type=0）和会话结束（result_type=2）：直接分配角色+保存记录
+                elif result_type in ("0", "2") and not self._segment_ended[seg_id]:
                     # 停止中间显示和计时器
                     self._signals.interim_display_signal.emit("")
                     self._signals.interim_timer_signal.emit("", -1)
-                    
                     # 标记片段结束
                     self._segment_ended[seg_id] = True
                     self._cache[seg_id] = (full_text, current_role)
                     self._current_idx = seg_id
-                    
-                    # 确定最终使用的角色
-                    final_role = current_role
-                    if current_role == 0:  # 如果当前RL为0
-                        # 检查2秒内是否有有效的角色信息
-                        time_diff = time.time() - self._last_rl_update_time
-                        if time_diff <= 2:
-                            final_role = self._last_valid_rl
-                        else:
-                            final_role = 1  # 默认角色
-                    
-                    # 发送最终结果信号，使用确定的角色
-                    self._signals.end_signal.emit(full_text, final_role)
-                    self._signals.new_message_signal.emit(full_text, final_role, current_time)
+                    # 发送最终结果信号
+                    self._signals.end_signal.emit(full_text, current_role)
+                    self._signals.new_message_signal.emit(full_text, current_role, current_time)
                     self._signals.final_result_signal.emit()
-                    
-                    # 更新最后有效的角色
-                    if final_role != 0:
-                        self._last_valid_rl = final_role
-                        self._last_rl_update_time = time.time()
                 
                 # 会话结束（result_type=2）：清理状态
                 if result_type == "2":
@@ -2371,102 +2343,3 @@ class SpeechRecognitionApp(QWidget):
                 self._interim_timer.start()  # 重启2秒
 
     def _on_interim_timeout(self):
-        # 获取当前中间结果文本
-        interim_text = self._chat_display._interim_label.text().strip()
-        if not interim_text:
-            return
-        
-        # 隐藏中间显示
-        self._chat_display.update_interim_display("")
-        # 生成时间戳
-        current_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-        # 添加到对话界面
-        self._chat_display.add_message(interim_text, self._current_interim_role)
-        # 保存到会话记录
-        self._add_conversation_record(interim_text, self._current_interim_role, current_time)
-        # 触发最终结果信号
-        self._signals.final_result_signal.emit()
-
-    # --- result_type相关逻辑 ---
-    def _on_interim_result(self):
-        if self._is_recording:
-            self._stop_btn.setEnabled(False)
-            self._session_operations_enabled = False
-            self._silence_timer.stop()
-            self._update_status("正在识别中...")
-            self._update_control_buttons_state()
-
-    def _on_final_result(self):
-        if self._is_recording:
-            self._silence_timer.start(SILENCE_TIMEOUT)
-            self._update_status("等待说话间隙...")
-
-    def _enable_controls_after_silence(self):
-        if self._is_recording and not self._is_processing_stop:
-            self._stop_btn.setEnabled(True)
-            self._session_operations_enabled = True
-            self._update_status("可以停止录音或操作会话")
-            self._update_control_buttons_state()
-
-    # --- 其他UI更新方法 ---
-    def _on_recognition_start(self, _: dict) -> None:
-        self._chat_display.add_system_message("开始识别...")
-
-    def _on_result_change(self, text: str, role_id: int) -> None:
-        pass
-
-    def _on_sentence_end(self, text: str, role_id: int) -> None:
-        self._chat_display.add_message(text, role_id)
-    
-    def _on_recognition_complete(self, _: dict) -> None:
-        self._chat_display.add_system_message("识别完成")
-        self._is_new_session = False
-        self._session_operations_enabled = True
-        self._stop_recognition()
-        
-    def _on_recognition_error(self, response: dict) -> None:
-        self._chat_display.add_system_message(f"识别失败: {response.get('message', '未知错误')}")
-        self._is_new_session = False
-        self._session_operations_enabled = True
-        self._stop_recognition()
-        
-    def _update_status(self, message: str) -> None:
-        self._status_label.setText(message)
-
-    def _update_waveform(self, data: np.ndarray) -> None:
-        self._waveform_line.setData(data)
-    
-    def closeEvent(self, event) -> None:
-        """窗口关闭时清理资源"""
-        if self._is_processing_stop:
-            event.ignore()
-            return
-            
-        if self._is_recording:
-            self._stop_recognition()
-            time.sleep(0.5)
-        
-        self._stop_server()
-        event.accept()
-
-def main() -> None:
-    # 捕获所有未处理的异常
-    def handle_exception(exc_type, exc_value, exc_traceback):
-        if issubclass(exc_type, KeyboardInterrupt):
-            sys.__excepthook__(exc_type, exc_value, exc_traceback)
-            return
-            
-        print(f"未处理的异常: {exc_type} {exc_value}")
-        traceback.print_tb(exc_traceback)
-        QMessageBox.critical(None, "程序错误", f"发生未处理的异常:\n{exc_value}")
-    
-    sys.excepthook = handle_exception
-    
-    app = QApplication(sys.argv)
-    app.setStyle('Fusion')
-    window = SpeechRecognitionApp()
-    window.show()
-    sys.exit(app.exec_())
-
-if __name__ == '__main__':
-    main()
