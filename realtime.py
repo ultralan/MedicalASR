@@ -2146,10 +2146,6 @@ class SpeechRecognitionApp(QWidget):
         self._stop_btn.setEnabled(False)
         self._start_btn.setEnabled(False)
         QTimer.singleShot(0, self._perform_stop)
-        self._is_recording = False
-        self._is_processing_stop = False
-        self._session_operations_enabled = True
-        self._signals.update_ui_signal.emit()
 
     def _perform_stop(self) -> None:
         """实际执行停止操作"""
