@@ -903,16 +903,19 @@ class AsrListener(RtasrCallback):
                 # 最终结果（result_type=0）和会话结束（result_type=2）：直接分配角色+保存记录
                 elif result_type in ("0", "2") and not self._segment_ended[seg_id]:
                     # 停止中间显示和计时器
-                    self._signals.interim_display_signal.emit("")
-                    self._signals.interim_timer_signal.emit("", -1)
-                    # 标记片段结束
-                    self._segment_ended[seg_id] = True
-                    self._cache[seg_id] = (full_text, current_role)
-                    self._current_idx = seg_id
-                    # 发送最终结果信号
-                    self._signals.end_signal.emit(full_text, current_role)
-                    self._signals.new_message_signal.emit(full_text, current_role, current_time)
-                    self._signals.final_result_signal.emit()
+                    if current_role != 0:
+                      self._signals.interim_display_signal.emit("")
+                      self._signals.interim_timer_signal.emit("", -1)
+                      # 标记片段结束
+                      self._segment_ended[seg_id] = True
+                      self._cache[seg_id] = (full_text, current_role)
+                      self._current_idx = seg_id
+                      # 发送最终结果信号
+                      self._signals.end_signal.emit(full_text, current_role)
+                      self._signals.new_message_signal.emit(full_text, current_role, current_time)
+                      self._signals.final_result_signal.emit()
+                    else:
+                        return
                 
                 # 会话结束（result_type=2）：清理状态
                 if result_type == "2":
