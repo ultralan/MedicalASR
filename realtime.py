@@ -1186,21 +1186,21 @@ class AudioRecorder:
             # 退出导出音频录制
             self.export_recorder.stop_recording()
     
-            # 等待结果处理线程退出（延长超时到3秒）
+            # 等待结果处理线程退出
             if self._result_thread and self._result_thread.is_alive():
-                self._result_thread.join(timeout=3.0)
+                self._result_thread.join(timeout=2.0)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
     
             # 等待录音线程退出
             if self._thread and self._thread.is_alive():
-                self._thread.join(timeout=3.0)
+                self._thread.join(timeout=2.0)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
     
             # 关闭音频流（此时线程已退出，无访问冲突）
             self._close_audio_stream()
-            self._stream_closed_event.wait(timeout=3.0)
+            self._stream_closed_event.wait(timeout=2.0)
     
             # 清理资源（仅终止1次PyAudio）
             self._cleanup_resources()
@@ -1212,20 +1212,29 @@ class AudioRecorder:
         """专门用于关闭音频流的方法，设置流关闭标志"""
         if self._stream and not self._stream_closed:
             try:
+                # 对于VoiceprintStream，先关闭实时流
+                if hasattr(self._stream, 'realtime_stream') and self._stream.realtime_stream:
+                    try:
+                        if not self._stream.realtime_stream.is_stopped():
+                            self._stream.realtime_stream.stop_stream()
+                        self._stream.realtime_stream.close()
+                        print("Voiceprint实时流已关闭")
+                    except Exception as e:
+                        print(f"关闭Voiceprint实时流错误: {e}")
                 # 关闭主流
                 if not self._stream.is_stopped():
                     self._stream.stop_stream()
                 self._stream.close()
                 print("主音频流已关闭")
                 
-                # 关闭VoiceprintStream的实时流
-                if self._voiceprint_stream:
-                    rt_stream = self._voiceprint_stream.realtime_stream
-                    if rt_stream and not rt_stream.is_stopped():
-                        rt_stream.stop_stream()
-                    rt_stream.close()
-                    print("Voiceprint实时流已关闭")
-                    self._voiceprint_stream = None
+                # # 关闭VoiceprintStream的实时流
+                # if self._voiceprint_stream:
+                #     rt_stream = self._voiceprint_stream.realtime_stream
+                #     if rt_stream and not rt_stream.is_stopped():
+                #         rt_stream.stop_stream()
+                #     rt_stream.close()
+                #     print("Voiceprint实时流已关闭")
+                #     self._voiceprint_stream = None
                     
             except Exception as e:
                 print(f"关闭流错误: {e}")
