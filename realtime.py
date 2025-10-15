@@ -1016,6 +1016,9 @@ class AudioRecorder:
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
+        self._last_audio_send_time = time.time()  # 最后一次发送音频的时间
+        self._audio_timeout = UPLOAD_TIMEOUT  # 15秒超时
+        self._timeout_timer = None  # 超时计时器
         
         self.export_recorder = ExportAudioRecorder(self._pyaudio)
 
@@ -1030,6 +1033,26 @@ class AudioRecorder:
         """返回已录制的全部 PCM 帧（用于导出时写 wav）"""
         with self._lock:
             return b''.join(self._frames)
+        
+    def _check_audio_timeout(self) -> None:
+        """检查音频发送是否超时"""
+        with self._lock:
+            if not self._is_recording or self._stop_event.is_set():
+                return
+                
+            current_time = time.time()
+            if current_time - self._last_audio_send_time > self._audio_timeout:
+                # 超时，触发停止录音
+                print(f"音频发送超时 {self._audio_timeout}秒，自动停止录音")
+                if self._signals:
+                    self._signals.status_signal.emit(f"音频发送超时 {self._audio_timeout}秒，已自动停止录音")
+                self.stop()
+                return
+                
+            # 继续计时
+            self._timeout_timer = threading.Timer(1.0, self._check_audio_timeout)
+            self._timeout_timer.daemon = True
+            self._timeout_timer.start()
     
     def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
         with self._lock:
@@ -1074,6 +1097,10 @@ class AudioRecorder:
                         input=True,
                         frames_per_buffer=CHUNK_SIZE
                     )
+
+                self._timeout_timer = threading.Timer(1.0, self._check_audio_timeout)
+                self._timeout_timer.daemon = True
+                self._timeout_timer.start()
                 
                 # 标记流为有效
                 self._stream_valid = True
@@ -1116,6 +1143,7 @@ class AudioRecorder:
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
                     self._frames.append(data)  # 缓存音频帧用于导出
+                    self._last_audio_send_time = time.time()
                     
                     # 只有实时音频才更新波形
                     if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
@@ -1178,6 +1206,10 @@ class AudioRecorder:
         with self._lock:
             if not self._is_recording or self._stop_event.is_set() or self._stream_closed:
                 return
+            
+            if self._timeout_timer:
+               self._timeout_timer.cancel()
+               self._timeout_timer = None
                 
             # 发送停止信号，标记流为无效（阻止新的read）
             self._stop_event.set()
@@ -2114,6 +2146,10 @@ class SpeechRecognitionApp(QWidget):
         self._stop_btn.setEnabled(False)
         self._start_btn.setEnabled(False)
         QTimer.singleShot(0, self._perform_stop)
+        self._is_recording = False
+        self._is_processing_stop = False
+        self._session_operations_enabled = True
+        self._signals.update_ui_signal.emit()
 
     def _perform_stop(self) -> None:
         """实际执行停止操作"""
