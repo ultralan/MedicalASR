@@ -1873,6 +1873,7 @@ class SpeechRecognitionApp(QWidget):
         # 核心识别信号
         self._signals.start_signal.connect(self._on_recognition_start)
         self._signals.end_signal.connect(self._on_sentence_end)
+        self._signals.change_signal.connect(self._on_result_change)
         self._signals.complete_signal.connect(self._on_recognition_complete)
         self._signals.error_signal.connect(self._on_recognition_error)
         self._signals.status_signal.connect(self._update_status)
@@ -2382,6 +2383,9 @@ class SpeechRecognitionApp(QWidget):
     # --- 其他UI更新方法 ---
     def _on_recognition_start(self, _: dict) -> None:
         self._chat_display.add_system_message("开始识别...")
+
+    def _on_result_change(self, text: str, role_id: int) -> None:
+        pass
 
     def _on_sentence_end(self, text: str, role_id: int) -> None:
         self._chat_display.add_message(text, role_id)
