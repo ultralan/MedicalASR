@@ -1016,6 +1016,8 @@ class AudioRecorder:
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
+        self._last_audio_sent_time = time.time()  # 新增：记录最后一次发送音频的时间
+        self._connection_active = False  # 新增：标记连接状态
         
         self.export_recorder = ExportAudioRecorder(self._pyaudio)
 
@@ -1034,6 +1036,8 @@ class AudioRecorder:
     def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
         with self._lock:
             self._stream_closed_event.clear() # 重置事件
+            self._last_audio_sent_time = time.time()  # 初始化最后发送时间
+            self._connection_active = True
             if self._is_recording:
                 return False, "已经在录音中"
                 
@@ -1112,7 +1116,11 @@ class AudioRecorder:
                     # 检查流是否仍然有效
                     # if not self._stream or self._stream.is_stopped():
                         # break
-                        
+                    # 检查超时：如果超过15秒没有发送音频且连接仍标记为活跃
+                    current_time = time.time()
+                    if current_time - self._last_audio_sent_time > UPLOAD_TIMEOUT and self._connection_active:
+                        self._handle_timeout()  # 处理超时
+                    
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
                     self._frames.append(data)  # 缓存音频帧用于导出
@@ -1133,6 +1141,8 @@ class AudioRecorder:
                     export_chunk = self.export_recorder.read_audio_chunk()
                     if export_chunk is None:
                         print("导出音频录制已停止")
+
+                    self._last_audio_sent_time = current_time
                     
                     # 检查是否需要停止
                     if self._stop_event.wait(AUDIO_SEND_INTERVAL):
@@ -1154,6 +1164,25 @@ class AudioRecorder:
         finally:
             print("录音循环已结束")
 
+    def _handle_timeout(self):
+        """处理音频发送超时，断开并准备重连"""
+        print(f"音频发送超时（超过{UPLOAD_TIMEOUT}秒），准备重连...")
+        self._connection_active = False  # 标记连接已断开
+        
+        # 停止当前连接
+        if self._client:
+            try:
+                self._client.close()  # 关闭客户端连接
+            except Exception as e:
+                print(f"关闭客户端连接时出错: {e}")
+        
+        # 重置相关变量
+        self._generator = None
+        
+        # 如果仍在录音状态，发送状态更新
+        if self._is_recording and self._signals:
+            self._signals.status_signal.emit(f"连接超时，等待新音频输入以重连...")
+
     def _process_results(self) -> None:
         if not self._generator or not self._listener:
             return
@@ -1167,12 +1196,49 @@ class AudioRecorder:
                     self._listener.chunk(result)
         except Exception as e:
             # 忽略停止过程中可能出现的异常
-            if not self._stop_event.is_set() and self._stream_valid:
+            if not self._connection_active and self._is_recording:
+                print("检测到连接已断开，等待重连...")
+                # 这里不抛出异常，因为我们会在有新音频时重连
+            elif not self._stop_event.is_set() and self._stream_valid:
                 traceback.print_exc()
             else:
                 print(f"停止过程中捕获异常: {e}")
         finally:
             print("结果处理循环已结束")
+
+    def _reconnect_if_needed(self):
+        """如果连接已断开则重新连接"""
+        if not self._connection_active and self._is_recording:
+            print("检测到新的音频输入，尝试重连...")
+            if self._signals:
+                self._signals.status_signal.emit("正在重新连接服务端...")
+            
+            # 重新初始化连接
+            try:
+                if not self._client or not self._client.is_connected():
+                    # 重新创建客户端（假设RtasrClient有is_connected方法）
+                    self._client = RtasrClient(
+                        app_id=APP_ID, 
+                        api_key=API_KEY, 
+                        role_type=2, 
+                        pd="medical", 
+                        vad_mdn=1000, 
+                        lang="cn"
+                    )
+                    self._client.callback = self._listener
+                    
+                    # 重新创建流生成器
+                    self._generator = self._client.stream(self._stream)
+                    self._connection_active = True
+                    self._last_audio_sent_time = time.time()
+                    
+                    if self._signals:
+                        self._signals.status_signal.emit("已重新连接服务端")
+                    print("重连成功")
+            except Exception as e:
+                print(f"重连失败: {e}")
+                if self._signals:
+                    self._signals.status_signal.emit(f"重连失败: {e}")
 
     def stop(self) -> None:
         with self._lock:
