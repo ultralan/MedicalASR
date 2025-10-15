@@ -368,50 +368,73 @@ class DoctorVoiceprintDialog(QDialog):
             print(f"录音线程错误: {e}")
     
     def _stop_recording(self):
-        """停止录音"""
-        if not self._is_recording:
-            return
-            
-        self._is_recording = False
-        self._timer.stop()
-        
-        # 等待录音线程结束
-        if self._recording_thread and self._recording_thread.is_alive():
-            self._recording_thread.join(timeout=1.0)
-        
-        # 关闭音频流
-        if self._stream:
-            self._stream.stop_stream()
-            self._stream.close()
-        if self._audio:
-            self._audio.terminate()
-        
-        # 保存录音
-        if self._frames:
-            self._save_recording()
-        
-        # 重置UI
-        self._record_btn.setText("重新录音")
-        self._record_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #007AFF;
-                color: white;
-                border: none;
-                border-radius: 22px;
-                padding: 12px 24px;
-                font-weight: 500;
-                font-size: 14px;
-                min-width: 120px;
-            }
-            QPushButton:hover {
-                background-color: #0056CC;
-            }
-        """)
-        self._status_label.setText("录音完成")
-        self._status_label.setStyleSheet("font-size: 14px; color: #34C759; padding: 10px;")
-        self._close_btn.setEnabled(True)
-        
-        self.recording_stopped.emit()
+         """停止录音"""
+         if not self._is_recording:
+             return
+             
+         self._is_recording = False
+         self._timer.stop()
+         
+         # 等待录音线程结束（使用超时和锁保护）
+         with self._stream_close_lock:
+             if self._recording_thread and self._recording_thread.is_alive():
+                 self._recording_thread.join(timeout=self._thread_join_timeout)
+                 if self._recording_thread.is_alive():
+                     print("录音线程仍在运行，强制标记为非活跃")
+                     self._stream_valid = False
+                     
+         # 关闭音频流（使用锁保护）
+         with self._stream_close_lock:
+             if self._stream:
+                 try:
+                     if not self._stream.is_stopped():
+                         self._stream.stop_stream()
+                     self._stream.close()
+                     print("主音频流已安全关闭")
+                 except Exception as e:
+                     print(f"关闭流错误: {e}")
+                 finally:
+                     self._stream = None
+             
+             # 关闭VoiceprintStream的实时流
+             if self._voiceprint_stream:
+                 try:
+                     rt_stream = self._voiceprint_stream.realtime_stream
+                     if rt_stream and not rt_stream.is_stopped():
+                         rt_stream.stop_stream()
+                     rt_stream.close()
+                     print("Voiceprint实时流已安全关闭")
+                 except Exception as e:
+                     print(f"关闭Voiceprint流错误: {e}")
+                 finally:
+                     self._voiceprint_stream = None
+     
+         # 保存录音
+         if self._frames:
+             self._save_recording()
+         
+         # 重置UI
+         self._record_btn.setText("重新录音")
+         self._record_btn.setStyleSheet("""
+             QPushButton {
+                 background-color: #007AFF;
+                 color: white;
+                 border: none;
+                 border-radius: 22px;
+                 padding: 12px 24px;
+                 font-weight: 500;
+                 font-size: 14px;
+                 min-width: 120px;
+             }
+             QPushButton:hover {
+                 background-color: #0056CC;
+             }
+         """)
+         self._status_label.setText("录音完成")
+         self._status_label.setStyleSheet("font-size: 14px; color: #34C759; padding: 10px;")
+         self._close_btn.setEnabled(True)
+         
+         self.recording_stopped.emit()
     
     def _save_recording(self):
         """保存录音文件"""
@@ -1012,6 +1035,8 @@ class AudioRecorder:
         self._stream_closed = False  # 跟踪音频流是否已关闭
         self._stream_valid = False
         self._stream_closed_event = threading.Event()
+        self._stream_close_lock = threading.RLock()  # 流关闭的可重入锁
+        self._thread_join_timeout = 2.0  # 线程join超时时间
         self._voiceprint_sent = False  # 跟踪是否已发送声纹
         self._voiceprint_stream = None  # 声纹流
         self._frames = []  # 存储录制的音频帧
@@ -1250,30 +1275,48 @@ class AudioRecorder:
             self._stream_valid = False
             print("已发送停止信号，等待线程退出...")
     
-            # 等待结果处理线程退出（延长超时到3秒）
+            # 先停止导出音频录制（确保导出线程退出）
+            self.export_recorder.stop_recording()
+        
+            # 等待结果处理线程退出
             if self._result_thread and self._result_thread.is_alive():
-                self._result_thread.join(timeout=3.0)
+                self._result_thread.join(timeout=self._thread_join_timeout)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
     
             # 等待录音线程退出
             if self._thread and self._thread.is_alive():
-                self._thread.join(timeout=3.0)
+                self._thread.join(timeout=self._thread_join_timeout)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
     
-            # 停止导出音频录制（确保导出线程退出）
-            self.export_recorder.stop_recording()
+            # 关闭音频流（使用锁保护）
+            with self._stream_close_lock:
+                self._close_audio_stream()
+                self._stream_closed_event.wait(timeout=self._thread_join_timeout)
     
-            # 关闭音频流（此时线程已退出，无访问冲突）
-            self._close_audio_stream()
-            self._stream_closed_event.wait(timeout=3.0)
-    
-            # 清理资源（仅终止1次PyAudio）
-            self._cleanup_resources()
+            # 最后清理PyAudio资源
+            self._cleanup_pyaudio()
             
             self._is_recording = False
             print("录音完全停止")
+
+    def _cleanup_pyaudio(self):
+        """安全清理PyAudio资源"""
+        if self._pyaudio:
+            try:
+                # 检查是否还有未关闭的流
+                for i in range(self._pyaudio.get_device_count()):
+                    try:
+                        self._pyaudio.close(stream_handle=i)
+                    except:
+                        pass
+                # 延迟终止，确保所有流都已关闭
+                QTimer.singleShot(100, self._pyaudio.terminate)
+            except Exception as e:
+                print(f"终止PyAudio错误: {e}")
+            finally:
+                self._pyaudio = None
 
     def _close_audio_stream(self) -> None:
         """专门用于关闭音频流的方法，设置流关闭标志"""
@@ -1359,6 +1402,10 @@ class VoiceprintStream:
     
     def read(self, chunk_size, exception_on_overflow=True):
         """读取音频数据，先发送声纹，再发送实时音频"""
+        # 检查实时流是否有效
+        if self.voiceprint_sent and (not self.realtime_stream or self.realtime_stream.is_stopped()):
+            return b''
+        
         if not self.voiceprint_sent and self.voiceprint_data:
             # 发送声纹数据
             if self.voiceprint_index < len(self.voiceprint_data):
@@ -1375,8 +1422,12 @@ class VoiceprintStream:
                 self.voiceprint_sent = True
                 print("声纹发送完成，开始实时音频")
         
-        # 发送实时音频
-        return self.realtime_stream.read(chunk_size, exception_on_overflow)
+        # 发送实时音频（添加异常捕获）
+        try:
+            return self.realtime_stream.read(chunk_size, exception_on_overflow)
+        except Exception as e:
+            print(f"VoiceprintStream读取错误: {e}")
+            return b''
     
     def is_realtime(self):
         """判断当前是否在发送实时音频"""
