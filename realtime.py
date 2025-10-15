@@ -814,30 +814,6 @@ class AsrListener(RtasrCallback):
         self._last_rl_update_time = time.time()  # 最后一次RL变化时间
         self._interim_text = ""  # 中间结果文本缓存
 
-        self._result_timer = None
-        self._pending_results = {}
-
-    def _process_pending_results(self):
-        """处理所有待处理的result_type=="0"结果"""
-        for seg_id, (full_text, current_role, current_time) in self._pending_results.items():
-            if not self._segment_ended.get(seg_id, False):
-                # 停止中间显示和计时器
-                self._signals.interim_display_signal.emit("")
-                self._signals.interim_timer_signal.emit("", -1)
-                # 标记片段结束
-                self._segment_ended[seg_id] = True
-                self._cache[seg_id] = (full_text, current_role)
-                self._current_idx = seg_id
-                # 发送最终结果信号
-                self._signals.end_signal.emit(full_text, current_role)
-                self._signals.new_message_signal.emit(full_text, current_role, current_time)
-                self._signals.final_result_signal.emit()
-        
-        # 清空待处理结果
-        self._pending_results.clear()
-        self._result_timer = None
-        
-
     def chunk(self, chunk: str, **kwargs) -> None:
         try:
             if not chunk or not isinstance(chunk, str):
@@ -925,16 +901,18 @@ class AsrListener(RtasrCallback):
                     self._signals.interim_result_signal.emit()
                 
                 # 最终结果（result_type=0）和会话结束（result_type=2）：直接分配角色+保存记录
-                elif result_type =="0" and not self._segment_ended[seg_id]:
-                    self._pending_results[seg_id] = (full_text, current_role, current_time)
-    
-                    # 取消现有计时器
-                    if self._result_timer:
-                        self._result_timer.cancel()
-                    
-                    # 启动新的2秒计时器
-                    self._result_timer = threading.Timer(2.0, self._process_pending_results)
-                    self._result_timer.start()
+                elif result_type in ("0", "2") and not self._segment_ended[seg_id]:
+                    # 停止中间显示和计时器
+                    self._signals.interim_display_signal.emit("")
+                    self._signals.interim_timer_signal.emit("", -1)
+                    # 标记片段结束
+                    self._segment_ended[seg_id] = True
+                    self._cache[seg_id] = (full_text, current_role)
+                    self._current_idx = seg_id
+                    # 发送最终结果信号
+                    self._signals.end_signal.emit(full_text, current_role)
+                    self._signals.new_message_signal.emit(full_text, current_role, current_time)
+                    self._signals.final_result_signal.emit()
                 
                 # 会话结束（result_type=2）：清理状态
                 if result_type == "2":
@@ -1208,13 +1186,13 @@ class AudioRecorder:
     
             # 等待结果处理线程退出（延长超时到3秒）
             if self._result_thread and self._result_thread.is_alive():
-                self._result_thread.join(timeout=2.0)
+                self._result_thread.join(timeout=3.0)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
     
             # 等待录音线程退出
             if self._thread and self._thread.is_alive():
-                self._thread.join(timeout=2.0)
+                self._thread.join(timeout=3.0)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
     
@@ -1223,7 +1201,7 @@ class AudioRecorder:
     
             # 关闭音频流（此时线程已退出，无访问冲突）
             self._close_audio_stream()
-            self._stream_closed_event.wait(timeout=2.0)
+            self._stream_closed_event.wait(timeout=3.0)
     
             # 清理资源（仅终止1次PyAudio）
             self._cleanup_resources()
