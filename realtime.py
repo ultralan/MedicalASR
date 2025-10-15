@@ -1575,7 +1575,7 @@ class SpeechRecognitionApp(QWidget):
         # 中间结果2秒计时器
         self._interim_timer = QTimer(self)
         self._interim_timer.setSingleShot(True)
-        self._interim_timer.setInterval(5000)  # 2秒超时
+        self._interim_timer.setInterval(2000)  # 2秒超时
         self._interim_timer.timeout.connect(self._on_interim_timeout)
         # 当前中间结果的角色缓存
         self._current_interim_role = 1
