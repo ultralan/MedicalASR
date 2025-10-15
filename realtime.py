@@ -1212,29 +1212,20 @@ class AudioRecorder:
         """专门用于关闭音频流的方法，设置流关闭标志"""
         if self._stream and not self._stream_closed:
             try:
-                # 对于VoiceprintStream，先关闭实时流
-                if hasattr(self._stream, 'realtime_stream') and self._stream.realtime_stream:
-                    try:
-                        if not self._stream.realtime_stream.is_stopped():
-                            self._stream.realtime_stream.stop_stream()
-                        self._stream.realtime_stream.close()
-                        print("Voiceprint实时流已关闭")
-                    except Exception as e:
-                        print(f"关闭Voiceprint实时流错误: {e}")
                 # 关闭主流
                 if not self._stream.is_stopped():
                     self._stream.stop_stream()
                 self._stream.close()
                 print("主音频流已关闭")
                 
-                # # 关闭VoiceprintStream的实时流
-                # if self._voiceprint_stream:
-                #     rt_stream = self._voiceprint_stream.realtime_stream
-                #     if rt_stream and not rt_stream.is_stopped():
-                #         rt_stream.stop_stream()
-                #     rt_stream.close()
-                #     print("Voiceprint实时流已关闭")
-                #     self._voiceprint_stream = None
+                # 关闭VoiceprintStream的实时流
+                if self._voiceprint_stream:
+                    rt_stream = self._voiceprint_stream.realtime_stream
+                    if rt_stream and not rt_stream.is_stopped():
+                        rt_stream.stop_stream()
+                    rt_stream.close()
+                    print("Voiceprint实时流已关闭")
+                    self._voiceprint_stream = None
                     
             except Exception as e:
                 print(f"关闭流错误: {e}")
