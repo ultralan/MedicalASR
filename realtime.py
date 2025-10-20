@@ -2129,6 +2129,7 @@ class SpeechRecognitionApp(QWidget):
             export_audio_data = self._recorder.export_recorder.stop_recording()
             
             self._recorder.stop()
+            print("stop_recognition: 录音已停止")
             self._chat_display.update_interim_display("")  # 清除中间显示
             self._client = None
             self._listener = None
