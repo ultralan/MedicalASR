@@ -1017,20 +1017,22 @@ class AudioRecorder:
         self._frames = []  # 存储录制的音频帧
         self._signals: Optional[SignalEmitter] = None  # 添加信号发射器引用
         
+        # 新增：确保PyAudio实例全局唯一
+        self._global_pyaudio = None
+        
         self.export_recorder = ExportAudioRecorder(self._pyaudio)
 
-    def set_waveform_callback(self, callback: Callable[[np.ndarray], None]) -> None:
-        self._data_callback = callback
-
-    def set_signal_emitter(self, signals: SignalEmitter) -> None:
-        """设置信号发射器"""
-        self._signals = signals
-
-    def get_recorded_frames(self) -> bytes:
-        """返回已录制的全部 PCM 帧（用于导出时写 wav）"""
+    def _get_pyaudio_instance(self):
+        """获取全局唯一的PyAudio实例"""
         with self._lock:
-            return b''.join(self._frames)
-    
+            if self._global_pyaudio is None:
+                try:
+                    self._global_pyaudio = pyaudio.PyAudio()
+                except Exception as e:
+                    print(f"创建PyAudio实例失败: {e}")
+                    raise e
+            return self._global_pyaudio
+
     def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
         with self._lock:
             self._stream_closed_event.clear() # 重置事件
@@ -1055,8 +1057,8 @@ class AudioRecorder:
                 if not success:
                     print(f"导出音频录制启动失败: {msg}")
                 
-                # 创建声纹增强的音频流
-                self._pyaudio = pyaudio.PyAudio()
+                # 使用全局唯一的PyAudio实例
+                self._pyaudio = self._get_pyaudio_instance()
                 
                 # 检查是否存在声纹文件
                 voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
@@ -1109,25 +1111,29 @@ class AudioRecorder:
                     break
                     
                 try:
-                    # 检查流是否仍然有效
-                    # if not self._stream or self._stream.is_stopped():
-                        # break
+                    # 双重检查流状态
+                    if not self._stream_valid or self._stream_closed:
+                        break
                         
                     # 使用非阻塞方式读取数据，避免线程阻塞
                     data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
-                    self._frames.append(data)  # 缓存音频帧用于导出
                     
-                    # 只有实时音频才更新波形
-                    if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
-                        audio_data = np.frombuffer(data, dtype=np.int16)
-                        normalized = audio_data.astype(np.float32) / 32768.0
-                        
-                        shift_size = len(normalized)
-                        self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
-                        self._waveform_data[-shift_size:] = normalized
-                        
-                        if self._data_callback:
-                            self._data_callback(self._waveform_data.copy())
+                    # 只有在流有效时才处理数据
+                    with self._lock:
+                        if self._stream_valid and not self._stream_closed:
+                            self._frames.append(data)  # 缓存音频帧用于导出
+                            
+                            # 只有实时音频才更新波形
+                            if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
+                                audio_data = np.frombuffer(data, dtype=np.int16)
+                                normalized = audio_data.astype(np.float32) / 32768.0
+                                
+                                shift_size = len(normalized)
+                                self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
+                                self._waveform_data[-shift_size:] = normalized
+                                
+                                if self._data_callback:
+                                    self._data_callback(self._waveform_data.copy())
                         
                     # 同步读取导出音频
                     export_chunk = self.export_recorder.read_audio_chunk()
@@ -1138,41 +1144,18 @@ class AudioRecorder:
                     if self._stop_event.wait(AUDIO_SEND_INTERVAL):
                         break
                 except IOError as e:
-                    if "Invalid stream pointer" in str(e) or not self._stream_valid:
+                    if "Invalid stream pointer" in str(e) or not self._stream_valid or self._stream_closed:
                         break
-                    if self._stop_event.is_set() or not self._is_recording or self._stream_closed:
-                        break
+                    print(f"音频读取错误: {e}")
                 except Exception as e:
                     print(f"录音循环错误: {e}")
                     # 检查是否是流已关闭的预期错误
-                    if "Invalid stream pointer" in str(e) or not self._stream_valid:
-                        break
-                    if self._stop_event.is_set() or not self._is_recording or self._stream_closed:
+                    if "Invalid stream pointer" in str(e) or not self._stream_valid or self._stream_closed:
                         break
         except Exception:
             traceback.print_exc()
         finally:
             print("录音循环已结束")
-
-    def _process_results(self) -> None:
-        if not self._generator or not self._listener:
-            return
-            
-        try:
-            for result in self._generator:
-                # 检查是否需要停止处理结果
-                if self._stop_event.is_set() or not self._is_recording or not self._stream_valid:
-                    break
-                if result:
-                    self._listener.chunk(result)
-        except Exception as e:
-            # 忽略停止过程中可能出现的异常
-            if not self._stop_event.is_set() and self._stream_valid:
-                traceback.print_exc()
-            else:
-                print(f"停止过程中捕获异常: {e}")
-        finally:
-            print("结果处理循环已结束")
 
     def stop(self) -> None:
         with self._lock:
@@ -1184,8 +1167,15 @@ class AudioRecorder:
             self._stream_valid = False
             print("已发送停止信号，等待线程退出...")
     
-            # 等待结果处理线程退出（延长超时到3秒）
+            # 等待结果处理线程退出
             if self._result_thread and self._result_thread.is_alive():
+                # 尝试优雅终止生成器
+                if self._generator:
+                    try:
+                        self._generator.close()
+                    except Exception as e:
+                        print(f"关闭生成器错误: {e}")
+                
                 self._result_thread.join(timeout=3.0)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
@@ -1196,47 +1186,21 @@ class AudioRecorder:
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
     
-            # 停止导出音频录制（确保导出线程退出）
+            # 停止导出音频录制
             self.export_recorder.stop_recording()
     
-            # 关闭音频流（此时线程已退出，无访问冲突）
+            # 关闭音频流
             self._close_audio_stream()
             self._stream_closed_event.wait(timeout=3.0)
     
-            # 清理资源（仅终止1次PyAudio）
-            self._cleanup_resources()
+            # 清理资源，但保留全局PyAudio实例
+            self._cleanup_resources(keep_pyaudio=True)
             
             self._is_recording = False
             print("录音完全停止")
 
-    def _close_audio_stream(self) -> None:
-        """专门用于关闭音频流的方法，设置流关闭标志"""
-        if self._stream and not self._stream_closed:
-            try:
-                # 关闭主流
-                if not self._stream.is_stopped():
-                    self._stream.stop_stream()
-                self._stream.close()
-                print("主音频流已关闭")
-                
-                # 关闭VoiceprintStream的实时流
-                if self._voiceprint_stream:
-                    rt_stream = self._voiceprint_stream.realtime_stream
-                    if rt_stream and not rt_stream.is_stopped():
-                        rt_stream.stop_stream()
-                    rt_stream.close()
-                    print("Voiceprint实时流已关闭")
-                    self._voiceprint_stream = None
-                    
-            except Exception as e:
-                print(f"关闭流错误: {e}")
-            finally:
-                self._stream_closed = True
-                self._stream = None
-                self._stream_closed_event.set()
-                
-    def _cleanup_resources(self) -> None:
-        """清理音频资源"""
+    def _cleanup_resources(self, keep_pyaudio=False) -> None:
+        """清理音频资源，可选择保留PyAudio实例"""
         try:
             # 先清理客户端相关资源
             self._client = None
@@ -1246,14 +1210,47 @@ class AudioRecorder:
             # 确保音频流已关闭
             self._close_audio_stream()
 
-            if self._pyaudio:
+            # 根据参数决定是否保留PyAudio实例
+            if not keep_pyaudio and self._global_pyaudio:
                 try:
-                    self._pyaudio.terminate()
+                    self._global_pyaudio.terminate()
+                    self._global_pyaudio = None
                 except Exception as e:
                     print(f"终止PyAudio错误: {e}")
-                self._pyaudio = None
+            
+            self._pyaudio = None if not keep_pyaudio else self._global_pyaudio
         except Exception as e:
             print(f"清理资源错误: {e}")
+
+    # 修改VoiceprintStream类的read方法，增加线程安全检查
+    def read(self, chunk_size, exception_on_overflow=True):
+        """读取音频数据，先发送声纹，再发送实时音频"""
+        # 检查流状态
+        if not self.realtime_stream or self.realtime_stream.is_stopped():
+            return b''
+            
+        if not self.voiceprint_sent and self.voiceprint_data:
+            # 发送声纹数据
+            if self.voiceprint_index < len(self.voiceprint_data):
+                end_index = min(self.voiceprint_index + chunk_size * 2, len(self.voiceprint_data))
+                chunk = self.voiceprint_data[self.voiceprint_index:end_index]
+                self.voiceprint_index = end_index
+                
+                # 补齐数据长度
+                if len(chunk) < chunk_size * 2:
+                    chunk += b'\x00' * (chunk_size * 2 - len(chunk))
+                
+                return chunk
+            else:
+                self.voiceprint_sent = True
+                print("声纹发送完成，开始实时音频")
+        
+        # 发送实时音频
+        try:
+            return self.realtime_stream.read(chunk_size, exception_on_overflow)
+        except Exception as e:
+            print(f"VoiceprintStream读取错误: {e}")
+            return b''
 
 
 # 声纹增强流类
@@ -2129,7 +2126,6 @@ class SpeechRecognitionApp(QWidget):
             export_audio_data = self._recorder.export_recorder.stop_recording()
             
             self._recorder.stop()
-            print("stop_recognition: 录音已停止")
             self._chat_display.update_interim_display("")  # 清除中间显示
             self._client = None
             self._listener = None
