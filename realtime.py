@@ -108,10 +108,10 @@ class DoctorVoiceprintDialog(QDialog):
         
         # 录音相关变量
         self._is_recording = False
+        self._should_record = False  # 控制是否实际记录音频的布尔值
         self._audio = None
         self._stream = None
         self._frames = []  # 存储录音帧
-        self._recording_thread = None
         self._recording_time = 0
         self._voiceprint_path = os.path.join(VOICEPRINT_DIR, "doctor_voiceprint.wav")
         
@@ -288,10 +288,30 @@ class DoctorVoiceprintDialog(QDialog):
         else:
             self._stop_recording()
     
+    def _audio_callback(self, in_data, frame_count, time_info, status):
+        """非阻塞录音回调函数"""
+        # 检查是否应该记录音频
+        if self._should_record:
+            self._frames.append(in_data)
+            
+            # 更新波形显示
+            audio_data = np.frombuffer(in_data, dtype=np.int16)
+            normalized = audio_data.astype(np.float32) / 32768.0
+            
+            # 简单降采样以适应显示缓冲区
+            if len(normalized) > 0:
+                shift_size = min(len(normalized), WAVEFORM_BUFFER_SIZE // 4)
+                self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
+                self._waveform_data[-shift_size:] = normalized[:shift_size]
+        
+        # 继续录音
+        return (in_data, pyaudio.paContinue)
+    
     def _start_recording(self):
         """开始录音"""
         try:
             self._is_recording = True
+            self._should_record = True  # 开始记录音频
             self._frames = []  # 重置音频帧缓存
             self._recording_time = 0
             
@@ -302,8 +322,12 @@ class DoctorVoiceprintDialog(QDialog):
                 channels=VOICEPRINT_CHANNELS,
                 rate=VOICEPRINT_SAMPLE_RATE,
                 input=True,
-                frames_per_buffer=VOICEPRINT_CHUNK
+                frames_per_buffer=VOICEPRINT_CHUNK,
+                stream_callback=self._audio_callback  # 设置回调函数
             )
+            
+            # 启动流
+            self._stream.start_stream()
             
             # 更新UI
             self._record_btn.setText("停止录音")
@@ -327,10 +351,6 @@ class DoctorVoiceprintDialog(QDialog):
             self._delete_btn.setEnabled(False)
             self._close_btn.setEnabled(False)
             
-            # 启动录音线程
-            self._recording_thread = threading.Thread(target=self._record_audio, daemon=True)
-            self._recording_thread.start()
-            
             # 启动计时器
             self._timer.start(100)  # 每100ms更新一次
             
@@ -340,44 +360,14 @@ class DoctorVoiceprintDialog(QDialog):
             QMessageBox.critical(self, "错误", f"无法启动录音: {e}")
             self._reset_recording_state()
     
-    def _record_audio(self):
-        """录音线程函数"""
-        try:
-            while self._is_recording:
-                data = self._stream.read(VOICEPRINT_CHUNK, exception_on_overflow=False)
-                self._frames.append(data)  # 缓存音频帧
-                
-                # 更新波形显示
-                audio_data = np.frombuffer(data, dtype=np.int16)
-                normalized = audio_data.astype(np.float32) / 32768.0
-                
-                # 简单降采样以适应显示缓冲区
-                if len(normalized) > 0:
-                    # 更新波形数据
-                    shift_size = min(len(normalized), WAVEFORM_BUFFER_SIZE // 4)
-                    self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
-                    self._waveform_data[-shift_size:] = normalized[:shift_size]
-                
-                # 检查最大录音时长
-                if self._recording_time >= VOICEPRINT_MAX_DURATION:
-                    self._is_recording = False
-                    QTimer.singleShot(0, self._stop_recording)
-                    break
-                    
-        except Exception as e:
-            print(f"录音线程错误: {e}")
-    
     def _stop_recording(self):
         """停止录音"""
         if not self._is_recording:
             return
             
         self._is_recording = False
+        self._should_record = False  # 停止记录音频
         self._timer.stop()
-        
-        # 等待录音线程结束
-        if self._recording_thread and self._recording_thread.is_alive():
-            self._recording_thread.join(timeout=1.0)
         
         # 关闭音频流
         if self._stream:
@@ -463,6 +453,7 @@ class DoctorVoiceprintDialog(QDialog):
     def _reset_recording_state(self):
         """重置录音状态"""
         self._is_recording = False
+        self._should_record = False
         self._timer.stop()
         if self._stream:
             self._stream.stop_stream()
@@ -933,6 +924,7 @@ class ExportAudioRecorder:
         self._pyaudio = pyaudio_instance
         self._stream = None
         self._is_recording = False
+        self._should_record = False  # 控制是否记录的布尔值
         self._frames = []
         self._lock = threading.Lock()
         
@@ -949,13 +941,23 @@ class ExportAudioRecorder:
                     channels=EXPORT_CHANNELS,
                     rate=EXPORT_SAMPLE_RATE,
                     input=True,
-                    frames_per_buffer=EXPORT_CHUNK_SIZE
+                    frames_per_buffer=EXPORT_CHUNK_SIZE,
+                    stream_callback=self._audio_callback
                 )
                 self._frames = []
                 self._is_recording = True
+                self._should_record = True  # 开始记录
+                self._stream.start_stream()
                 return True, "导出音频录制开始"
             except Exception as e:
                 return False, f"导出音频录制启动失败: {str(e)}"
+
+    def _audio_callback(self, in_data, frame_count, time_info, status):
+        """非阻塞录音回调"""
+        if self._should_record:
+            with self._lock:
+                self._frames.append(in_data)
+        return (in_data, pyaudio.paContinue)
 
     def stop_recording(self):
         """停止录制导出音频"""
@@ -964,6 +966,7 @@ class ExportAudioRecorder:
                 return b''
                 
             try:
+                self._should_record = False  # 停止记录
                 if self._stream:
                     self._stream.stop_stream()
                     self._stream.close()
@@ -977,26 +980,12 @@ class ExportAudioRecorder:
             except Exception as e:
                 print(f"停止导出音频录制错误: {e}")
                 return b''
-    
-    def read_audio_chunk(self):
-        """读取音频块"""
-        if not self._is_recording or not self._stream:
-            return None
-            
-        try:
-            chunk = self._stream.read(EXPORT_CHUNK_SIZE, exception_on_overflow=False)
-            with self._lock:
-                if self._is_recording:
-                    self._frames.append(chunk)
-            return chunk
-        except Exception as e:
-            print(f"读取导出音频数据错误: {e}")
-            return None
 
 
 class AudioRecorder:
     def __init__(self) -> None:
         self._is_recording: bool = False
+        self._should_record: bool = False  # 控制是否记录的布尔值
         self._pyaudio: Optional[pyaudio.PyAudio] = None
         self._stream: Optional[pyaudio.Stream] = None
         self._client: Optional[RtasrClient] = None
@@ -1031,6 +1020,28 @@ class AudioRecorder:
         with self._lock:
             return b''.join(self._frames)
     
+    def _audio_callback(self, in_data, frame_count, time_info, status):
+        """非阻塞录音回调函数"""
+        # 检查是否应该记录音频
+        if self._should_record:
+            with self._lock:
+                self._frames.append(in_data)
+                
+            # 只有实时音频才更新波形
+            if hasattr(self, '_voiceprint_stream') and self._voiceprint_stream and self._voiceprint_stream.is_realtime():
+                audio_data = np.frombuffer(in_data, dtype=np.int16)
+                normalized = audio_data.astype(np.float32) / 32768.0
+                
+                shift_size = len(normalized)
+                self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
+                self._waveform_data[-shift_size:] = normalized
+                
+                if self._data_callback:
+                    self._data_callback(self._waveform_data.copy())
+        
+        # 继续录音
+        return (in_data, pyaudio.paContinue)
+
     def start(self, client: RtasrClient, listener: AsrListener) -> Tuple[bool, str]:
         with self._lock:
             self._stream_closed_event.clear() # 重置事件
@@ -1048,6 +1059,7 @@ class AudioRecorder:
                 self._client = client
                 self._listener = listener
                 self._is_recording = True
+                self._should_record = True  # 开始记录音频
                 self._last_send_time = time.time()
                 
                 # 启动导出音频录制器
@@ -1072,8 +1084,10 @@ class AudioRecorder:
                         channels=CHANNELS,
                         rate=SAMPLE_RATE,
                         input=True,
-                        frames_per_buffer=CHUNK_SIZE
+                        frames_per_buffer=CHUNK_SIZE,
+                        stream_callback=self._audio_callback  # 设置回调函数
                     )
+                    self._stream.start_stream()
                 
                 # 标记流为有效
                 self._stream_valid = True
@@ -1109,38 +1123,8 @@ class AudioRecorder:
                     break
                     
                 try:
-                    # 检查流是否仍然有效
-                    # if not self._stream or self._stream.is_stopped():
-                        # break
-                        
-                    # 使用非阻塞方式读取数据，避免线程阻塞
-                    data = self._stream.read(CHUNK_SIZE, exception_on_overflow=False)
-                    self._frames.append(data)  # 缓存音频帧用于导出
-                    
-                    # 只有实时音频才更新波形
-                    if hasattr(self._stream, 'is_realtime') and self._stream.is_realtime():
-                        audio_data = np.frombuffer(data, dtype=np.int16)
-                        normalized = audio_data.astype(np.float32) / 32768.0
-                        
-                        shift_size = len(normalized)
-                        self._waveform_data[:-shift_size] = self._waveform_data[shift_size:]
-                        self._waveform_data[-shift_size:] = normalized
-                        
-                        if self._data_callback:
-                            self._data_callback(self._waveform_data.copy())
-                        
-                    # 同步读取导出音频
-                    export_chunk = self.export_recorder.read_audio_chunk()
-                    if export_chunk is None:
-                        print("导出音频录制已停止")
-                    
                     # 检查是否需要停止
                     if self._stop_event.wait(AUDIO_SEND_INTERVAL):
-                        break
-                except IOError as e:
-                    if "Invalid stream pointer" in str(e) or not self._stream_valid:
-                        break
-                    if self._stop_event.is_set() or not self._is_recording or self._stream_closed:
                         break
                 except Exception as e:
                     print(f"录音循环错误: {e}")
@@ -1178,6 +1162,9 @@ class AudioRecorder:
         with self._lock:
             if not self._is_recording or self._stop_event.is_set() or self._stream_closed:
                 return
+                
+            # 停止记录音频，但不立即关闭流
+            self._should_record = False
                 
             # 发送停止信号，标记流为无效（阻止新的read）
             self._stop_event.set()
@@ -2442,4 +2429,3 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
-    
