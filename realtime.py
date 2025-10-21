@@ -1223,26 +1223,26 @@ class AudioRecorder:
             self._stream_valid = False
             print("已发送停止信号，等待线程退出...")
     
-            # 等待结果处理线程退出
+            # 等待结果处理线程退出（与record.py逻辑对应）
             if self._result_thread and self._result_thread.is_alive():
-                self._result_thread.join(timeout=3.0)
+                self._result_thread.join(timeout=1.0)
                 if self._result_thread.is_alive():
                     print("结果线程未退出，强制结束")
     
-            # 等待录音线程退出
+            # 等待录音线程退出（与record.py逻辑对应）
             if self._thread and self._thread.is_alive():
-                self._thread.join(timeout=3.0)
+                self._thread.join(timeout=1.0)
                 if self._thread.is_alive():
                     print("录音线程未退出，强制结束")
     
-            # 停止导出音频录制（确保导出线程退出）
+            # 停止导出音频录制
             self.export_recorder.stop_recording()
     
-            # 关闭音频流（此时线程已退出，无访问冲突）
+            # 关闭音频流（确保所有线程已退出后再关闭）
             self._close_audio_stream()
-            self._stream_closed_event.wait(timeout=3.0)
+            self._stream_closed_event.wait(timeout=1.0)
     
-            # 清理资源（不终止全局PyAudio实例）
+            # 清理资源
             self._cleanup_resources()
             
             self._is_recording = False
@@ -2136,7 +2136,7 @@ class SpeechRecognitionApp(QWidget):
             self._update_status(message)
 
     def _stop_recognition(self) -> None:
-        """停止录音识别"""
+        """停止录音识别，参照record.py逻辑调整"""
         if not self._is_new_session:
             self._update_status("错误：仅新建会话允许录音操作")
             return
@@ -2150,32 +2150,48 @@ class SpeechRecognitionApp(QWidget):
         QTimer.singleShot(0, self._perform_stop)
 
     def _perform_stop(self) -> None:
-        """实际执行停止操作"""
+        """实际执行停止操作，参照record.py优化资源释放顺序"""
         try:
-            # 获取录制的音频数据
+            # 1. 首先通知ASR客户端停止（与record.py的asr_client.stop()对应）
+            if self._client:
+                try:
+                    self._client.stop()
+                    print("ASR客户端已停止")
+                except Exception as e:
+                    print(f"停止ASR客户端时出错: {e}")
+            
+            # 2. 等待结果处理线程结束（与record.py的result_thread.join()对应）
+            if hasattr(self._recorder, '_result_thread') and self._recorder._result_thread and self._recorder._result_thread.is_alive():
+                self._recorder._result_thread.join(timeout=1.0)
+                if self._recorder._result_thread.is_alive():
+                    print("结果处理线程未正常退出")
+            
+            # 3. 获取录制的音频数据
             audio_data = self._recorder.get_recorded_frames()
             
-            # 将音频数据保存到会话对应的音频文件中
+            # 4. 停止录音器（与record.py的stream.stop_stream()和stream.close()对应）
+            self._recorder.stop()
+            
+            # 5. 清除中间显示
+            self._chat_display.update_interim_display("")
+            
+            # 6. 保存音频数据（与record.py的保存录音文件对应）
             if self._current_session_id and audio_data:
-                print("stop 0")
+                print("保存录音数据到会话")
                 self.session_manager.save_audio_to_session(self._current_session_id, audio_data)
             
-            print("stop 1")
-            # 获取导出音频数据
+            # 7. 获取导出音频数据
             export_audio_data = self._recorder.export_recorder.stop_recording()
-            print("stop 2")
-            self._recorder.stop()
-            self._chat_display.update_interim_display("")  # 清除中间显示
+            self._export_audio_data = export_audio_data
+            
+            # 8. 清理客户端和监听器
             self._client = None
             self._listener = None
             
             self._is_new_session = False
             self._session_operations_enabled = True
             self._signals.status_signal.emit("已停止录音，当前会话转为历史会话（不可再次录音）")
-            print("stop 3")
-            # 保存音频数据到实例变量，用于导出
-            self._export_audio_data = export_audio_data
-            
+        
         except Exception as e:
             print(f"停止录音错误: {e}")
             self._signals.status_signal.emit(f"停止录音时出错: {e}")
