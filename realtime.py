@@ -389,7 +389,8 @@ class DoctorVoiceprintDialog(QDialog):
         """停止录音"""
         if not self._is_recording:
             return
-            
+
+        print("停止录音中...")    
         self._is_recording = False
         self._timer.stop()
         
@@ -397,6 +398,7 @@ class DoctorVoiceprintDialog(QDialog):
         if self._recording_thread and self._recording_thread.is_alive():
             self._recording_thread.join(timeout=1.0)
         
+        print("录音线程已结束")
         # 关闭音频流
         if self._stream:
             try:
@@ -406,10 +408,11 @@ class DoctorVoiceprintDialog(QDialog):
                 print(f"关闭流时出错: {e}")
         self._stream = None
         
+        print("录音已停止，保存文件中...")              
         # 保存录音
         if self._frames:
             self._save_recording()
-        
+        print("录音文件保存完成")
         # 重置UI
         self._record_btn.setText("重新录音")
         self._record_btn.setStyleSheet("""
@@ -879,25 +882,41 @@ class AsrListener(RtasrCallback):
                 seg_id = data.get("seg_id", self._current_idx + 1)
                 full_text = ""
                 current_rls = []  # 收集当前片段的所有RL值
+                punctuation = ""
+                is_first_p = False
                 
                 # 初始化片段状态
                 if seg_id not in self._segment_ended:
                     self._segment_ended[seg_id] = False
-                
                 # 提取文本和RL值
-                if "rt" in cn_data["st"]:
-                    for rt_item in cn_data["st"]["rt"]:
-                        if "ws" in rt_item:
-                            for ws_item in rt_item["ws"]:
-                                if "cw" in ws_item:
-                                    for cw_item in ws_item["cw"]:
-                                        # 提取文本
-                                        word = cw_item.get("w", "").strip()
-                                        if word:
+                if "rt" in cn_data["st"] and len(cn_data["st"]["rt"]) > 0:
+                    rt_first = cn_data["st"]["rt"][0]
+                    if "ws" in rt_first and len(rt_first["ws"]) > 0:
+                        ws_first = rt_first["ws"][0]
+                        if "cw" in ws_first and len(ws_first["cw"]) > 0:
+                            first_cw = ws_first["cw"][0]
+                            # 检查第一个cw是不是标点'
+                            if first_cw.get("wp") == "p":
+                                is_first_p = True
+                                punctuation = first_cw.get("w", "").strip()  # 记录标点
+
+                for rt_item in cn_data["st"].get("rt", []):
+                    if "ws" in rt_item:
+                        for ws_idx, ws_item in enumerate(rt_item["ws"]):
+                            if "cw" in ws_item:
+                                for cw_idx, cw_item in enumerate(ws_item["cw"]):
+                                    # 判断当前第一个cw元素
+                                    is_target_cw = (rt_item == rt_first) and (ws_idx == 0) and (cw_idx == 0)
+                                    word = cw_item.get("w", "").strip()
+                                    if word:
+                                        if not (is_first_p and is_target_cw):
                                             full_text += word
-                                        # 提取RL值（0也保留，用于判断是否有角色切换）
-                                        current_rls.append(int(cw_item.get("rl", 0)))
-                
+
+                # 拼接标点
+                if is_first_p and punctuation:
+                    full_text += punctuation
+                # 提取RL值（用于判断是否有角色切换）
+                current_rls.append(int(cw_item.get("rl", 0)))
                 full_text = full_text.strip()
                 if not full_text:
                     return
@@ -1177,7 +1196,7 @@ class AudioRecorder:
     def _process_results(self) -> None:
         if not self._generator or not self._listener:
             return
-            
+        print("handle proc res")
         try:
             for result in self._generator:
                 # 检查是否需要停止处理结果
@@ -1322,7 +1341,7 @@ class VoiceprintStream:
             else:
                 self.voiceprint_sent = True
                 print("声纹发送完成，开始实时音频")
-        
+        # print("debug: 发送实时音频数据")
         # 发送实时音频
         return self.realtime_stream.read(chunk_size, exception_on_overflow)
     
@@ -1989,6 +2008,7 @@ class SpeechRecognitionApp(QWidget):
         
         self._last_selected_item = current_item
         if self._is_recording:
+            print("正在录音，停止录音后切换会话")
             self._stop_recognition()
 
         if not current_item:
@@ -2137,11 +2157,13 @@ class SpeechRecognitionApp(QWidget):
             
             # 将音频数据保存到会话对应的音频文件中
             if self._current_session_id and audio_data:
+                print("stop 0")
                 self.session_manager.save_audio_to_session(self._current_session_id, audio_data)
             
+            print("stop 1")
             # 获取导出音频数据
             export_audio_data = self._recorder.export_recorder.stop_recording()
-            
+            print("stop 2")
             self._recorder.stop()
             self._chat_display.update_interim_display("")  # 清除中间显示
             self._client = None
@@ -2150,7 +2172,7 @@ class SpeechRecognitionApp(QWidget):
             self._is_new_session = False
             self._session_operations_enabled = True
             self._signals.status_signal.emit("已停止录音，当前会话转为历史会话（不可再次录音）")
-            
+            print("stop 3")
             # 保存音频数据到实例变量，用于导出
             self._export_audio_data = export_audio_data
             
@@ -2405,6 +2427,7 @@ class SpeechRecognitionApp(QWidget):
         self._chat_display.add_message(text, role_id)
     
     def _on_recognition_complete(self, _: dict) -> None:
+        print("识别完成回调触发")
         self._chat_display.add_system_message("识别完成")
         self._is_new_session = False
         self._session_operations_enabled = True
@@ -2412,6 +2435,7 @@ class SpeechRecognitionApp(QWidget):
         
     def _on_recognition_error(self, response: dict) -> None:
         self._chat_display.add_system_message(f"识别失败: {response.get('message', '未知错误')}")
+        print(f"识别错误回调触发: {response}")
         self._is_new_session = False
         self._session_operations_enabled = True
         self._stop_recognition()
@@ -2429,6 +2453,7 @@ class SpeechRecognitionApp(QWidget):
             return
             
         if self._is_recording:
+            print("关闭程序")
             self._stop_recognition()
             time.sleep(0.5)
         
