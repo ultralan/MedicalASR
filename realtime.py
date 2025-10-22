@@ -1090,6 +1090,7 @@ class AudioRecorder:
                 self._listener = listener
                 self._is_recording = True
                 self._last_send_time = time.time()
+                self._waveform_data = np.zeros(WAVEFORM_BUFFER_SIZE)
                 
                 # 启动导出音频录制器
                 success, msg = self.export_recorder.start_recording()
@@ -2461,6 +2462,7 @@ class SpeechRecognitionApp(QWidget):
 
     def _update_waveform(self, data: np.ndarray) -> None:
         self._waveform_line.setData(data)
+        self._waveform_widget.getPlotItem().update()
     
     def closeEvent(self, event) -> None:
         """窗口关闭时清理资源"""
